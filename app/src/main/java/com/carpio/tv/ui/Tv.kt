@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.carpio.tv.data.*
 import kotlinx.coroutines.delay
@@ -46,8 +47,11 @@ fun Modifier.tvFocus(): Modifier = composed {
 @Composable
 fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
     var opts by remember { mutableStateOf(false) }
-    if (opts) PlayerOptionsDialog(ctl, onBuffer) { opts = false }
     var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
+    var aspectMsg by remember { mutableIntStateOf(0) }
+    var showAspect by remember { mutableStateOf(false) }
+    LaunchedEffect(aspectMsg) { if (aspectMsg > 0) { showAspect = true; delay(1500); showAspect = false } }
+    if (opts) PlayerOptionsDialog(ctl, onBuffer, mode, tvModes.map { it.first }, { mode = it; aspectMsg++ }) { opts = false }
     var info by remember { mutableIntStateOf(0) } // se incrementa para mostrar la info unos segundos
     var showInfo by remember { mutableStateOf(true) }
     val focus = remember { FocusRequester() }
@@ -63,8 +67,8 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
                 when (e.nativeKeyEvent.keyCode) {
                     AKey.KEYCODE_DPAD_UP, AKey.KEYCODE_CHANNEL_UP -> { ctl.zap(-1); true }
                     AKey.KEYCODE_DPAD_DOWN, AKey.KEYCODE_CHANNEL_DOWN -> { ctl.zap(1); true }
-                    AKey.KEYCODE_DPAD_LEFT -> { mode = (mode + resizeModes.size - 1) % resizeModes.size; true }
-                    AKey.KEYCODE_DPAD_RIGHT -> { mode = (mode + 1) % resizeModes.size; true }
+                    AKey.KEYCODE_DPAD_LEFT -> { mode = (mode + tvModes.size - 1) % tvModes.size; aspectMsg++; true }
+                    AKey.KEYCODE_DPAD_RIGHT -> { mode = (mode + 1) % tvModes.size; aspectMsg++; true }
                     AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> { if (!wasHidden) opts = true; true }
                     AKey.KEYCODE_MENU -> { opts = true; true }
                     else -> false
@@ -75,16 +79,23 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
             factory = { c -> PlayerView(c).apply { useController = false; keepScreenOn = true; isFocusable = false } },
             update = {
                 if (it.player !== ctl.player) it.player = ctl.player
-                it.resizeMode = resizeModes[mode].first
+                it.resizeMode = tvModes[mode].second
             },
-            modifier = Modifier.fillMaxSize()
+            modifier = tvModes[mode].third?.let { r ->
+                Modifier.align(Alignment.Center).fillMaxHeight().aspectRatio(r, matchHeightConstraintsFirst = true)
+            } ?: Modifier.fillMaxSize()
+        )
+        if (showAspect) Text(
+            "Aspecto: ${tvModes[mode].first}", color = Color.White, fontSize = 34.sp,
+            modifier = Modifier.align(Alignment.Center).background(Color(0xCC1C1F27), RoundedCornerShape(16.dp))
+                .border(2.dp, Accent, RoundedCornerShape(16.dp)).padding(horizontal = 32.dp, vertical = 18.dp)
         )
         if (showInfo) Column(
             Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0xAA000000)).padding(24.dp)
         ) {
             Text(ctl.current?.name ?: "", color = Color.White, fontSize = 28.sp)
             Text(
-                "▲▼ cambiar canal   ◀▶ aspecto: ${resizeModes[mode].second}   ATRÁS salir",
+                "▲▼ cambiar canal   ◀▶ aspecto: ${tvModes[mode].first}   ATRÁS salir",
                 color = Color.LightGray, fontSize = 16.sp
             )
             var t by remember { mutableStateOf(ctl.techInfo()) }
@@ -156,3 +167,12 @@ fun SendListsDialog(lists: List<Playlist>, onClose: () -> Unit) {
         confirmButton = { TextButton(onClose) { Text("Cerrar") } }
     )
 }
+
+/** Modos de aspecto de la tele: nombre, modo de PlayerView y proporción forzada (o null). */
+val tvModes = listOf(
+    Triple("Ajustar", AspectRatioFrameLayout.RESIZE_MODE_FIT, null),
+    Triple("Rellenar (estirar)", AspectRatioFrameLayout.RESIZE_MODE_FILL, null),
+    Triple("Zoom", AspectRatioFrameLayout.RESIZE_MODE_ZOOM, null),
+    Triple("4:3", AspectRatioFrameLayout.RESIZE_MODE_FILL, 4f / 3f),
+    Triple("16:9", AspectRatioFrameLayout.RESIZE_MODE_FILL, 16f / 9f),
+)

@@ -374,7 +374,12 @@ fun TechInfoBox(ctl: PlayerController, modifier: Modifier) {
 
 /** Ventana de opciones del reproductor (engranaje): buffer. Usable con dedo y con mando. */
 @Composable
-fun PlayerOptionsDialog(ctl: PlayerController, onBuffer: (Int) -> Unit, close: () -> Unit) {
+fun PlayerOptionsDialog(
+    ctl: PlayerController, onBuffer: (Int) -> Unit,
+    aspect: Int? = null, aspectNames: List<String> = emptyList(), onAspect: (Int) -> Unit = {},
+    close: () -> Unit
+) {
+    var asp by remember { mutableStateOf(aspect) }
     var v by remember { mutableIntStateOf(ctl.bufferSeconds) }
     fun set(x: Int) { v = x.coerceIn(1, 60) }
     AlertDialog(
@@ -394,6 +399,17 @@ fun PlayerOptionsDialog(ctl: PlayerController, onBuffer: (Int) -> Unit, close: (
                         TextButton({ set(x) },
                             Modifier.tvFocus().background(if (v == x) Accent.copy(alpha = 0.25f) else Color.Transparent, RoundedCornerShape(8.dp)),
                             colors = whiteBtn()) { Text("${x}s") }
+                    }
+                }
+                if (asp != null && aspectNames.isNotEmpty()) {
+                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                    Text("Relación de aspecto", style = MaterialTheme.typography.titleMedium)
+                    aspectNames.forEachIndexed { i, n ->
+                        Row(Modifier.fillMaxWidth().tvFocus().clickable { asp = i; onAspect(i) }.padding(vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(asp == i, null, colors = RadioButtonDefaults.colors(selectedColor = Accent))
+                            Text(n, color = Color.White)
+                        }
                     }
                 }
                 AudioTrackSection(ctl)
