@@ -1,0 +1,28 @@
+package com.carpio.tv.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.carpio.tv.R
+
+/** Logo + "CarpioTV" (con el nombre opcional). */
+@Composable
+fun AppBrand(showName: Boolean = true) {
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
+        Image(painterResource(R.mipmap.ic_launcher), "CarpioTV",
+            Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)))
+        if (showName) Row {
+            Text(" Carpio", fontWeight = FontWeight.Bold, color = Color.White)
+            Text("TV", fontWeight = FontWeight.Bold, color = Accent)
+        }
+    }
+}
