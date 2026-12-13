@@ -79,13 +79,13 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var forceFull by remember { mutableStateOf(false) }
-    val fullscreen = ctl.current != null && (landscape || act.inPip.value || forceFull)
-    // Pantalla completa pedida con un toque: gira a horizontal
-    LaunchedEffect(forceFull) {
-        act.requestedOrientation = if (forceFull) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else ActivityInfo.SCREEN_ORIENTATION_SENSOR
-    }
-    LaunchedEffect(ctl.current) { if (ctl.current == null) forceFull = false }
+    var forceMini by remember { mutableStateOf(false) }
+    val fullscreen = ctl.current != null && (act.inPip.value || forceFull || (landscape && !forceMini))
+    val expand = { forceMini = false; forceFull = true; act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+    // Volver a la lista con el canal en miniatura
+    val shrink = { forceFull = false; forceMini = true; act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+    LaunchedEffect(ctl.current) { if (ctl.current == null) { forceFull = false; forceMini = false; act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR } }
+    DisposableEffect(Unit) { onDispose { act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR } }
 
     // Barras del sistema ocultas en pantalla completa
     LaunchedEffect(fullscreen) {
@@ -99,8 +99,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
 
     BackHandler {
         when {
-            ctl.current != null && forceFull -> forceFull = false
-            ctl.current != null && fullscreen -> ctl.stop()
+            ctl.current != null && fullscreen -> shrink()
             searching -> { searching = false; query = "" }
             folder != null -> folder = null
             ctl.current != null -> ctl.stop()
@@ -109,7 +108,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     }
 
     if (fullscreen) {
-        PlayerBox(ctl, Modifier.fillMaxSize(), full = !act.inPip.value)
+        PlayerBox(ctl, Modifier.fillMaxSize(), full = !act.inPip.value, onBack = shrink, onBuffer = { app.prefs.bufferSeconds = it; ctl.setBuffer(it) })
         return
     }
 
@@ -137,7 +136,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
         )
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (ctl.current != null) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = { forceFull = true })
+            if (ctl.current != null) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = expand)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Text(it, color = Accent, modifier = Modifier.padding(12.dp)) }
             val showChannels = folder != null || query.isNotBlank()
@@ -192,7 +191,10 @@ private val resizeModes = listOf(
 
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerBox(ctl: PlayerController, modifier: Modifier, full: Boolean, onExpand: () -> Unit = {}) {
+fun PlayerBox(
+    ctl: PlayerController, modifier: Modifier, full: Boolean,
+    onExpand: () -> Unit = {}, onBack: () -> Unit = {}, onBuffer: (Int) -> Unit = {}
+) {
     var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
     var view by remember { mutableStateOf<PlayerView?>(null) }
     var controls by remember { mutableStateOf(false) }
@@ -200,7 +202,6 @@ fun PlayerBox(ctl: PlayerController, modifier: Modifier, full: Boolean, onExpand
         AndroidView(
             factory = { c ->
                 PlayerView(c).apply {
-                    player = ctl.player
                     keepScreenOn = true
                     setShowNextButton(false); setShowPreviousButton(false)
                     setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
@@ -210,6 +211,7 @@ fun PlayerBox(ctl: PlayerController, modifier: Modifier, full: Boolean, onExpand
                 }
             },
             update = {
+                if (it.player !== ctl.player) it.player = ctl.player
                 it.useController = full
                 it.resizeMode = if (full) resizeModes[mode].first else AspectRatioFrameLayout.RESIZE_MODE_FIT
             },
@@ -238,10 +240,12 @@ fun PlayerBox(ctl: PlayerController, modifier: Modifier, full: Boolean, onExpand
                     .background(Color(0x88000000)).padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Volver a la lista", tint = Color.White) }
                 Text(
                     ctl.current?.name ?: "", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                BufferControl(ctl, onBuffer)
                 VolumeControl(ctl)
                 TextButton({ mode = (mode + 1) % resizeModes.size }) {
                     Icon(Icons.Default.AspectRatio, null, tint = Color.White)
@@ -279,6 +283,20 @@ private fun VolumeControl(ctl: PlayerController) {
             if (ctl.muted && it > 0) ctl.toggleMute()
         },
         valueRange = 0f..max.toFloat(),
+        modifier = Modifier.width(140.dp)
+    )
+}
+
+/** Barra de buffer (segundos), igual que la de volumen. Se aplica al soltar. */
+@Composable
+private fun BufferControl(ctl: PlayerController, onBuffer: (Int) -> Unit) {
+    var v by remember(ctl.bufferSeconds) { mutableFloatStateOf(ctl.bufferSeconds.toFloat()) }
+    Icon(Icons.Default.HourglassBottom, "Buffer", tint = Color.White)
+    Text("${v.toInt()}s", color = Color.White, modifier = Modifier.width(30.dp).padding(start = 2.dp))
+    Slider(
+        value = v, onValueChange = { v = it },
+        onValueChangeFinished = { onBuffer(v.toInt()) },
+        valueRange = 1f..30f, steps = 28,
         modifier = Modifier.width(140.dp)
     )
 }
