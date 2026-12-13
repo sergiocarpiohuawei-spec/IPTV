@@ -78,6 +78,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     }?.collectAsState(initial = emptyList()) ?: remember { mutableStateOf(emptyList<Channel>()) }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    var casting by remember { mutableStateOf(false) }
     var forceFull by remember { mutableStateOf(false) }
     var forceMini by remember { mutableStateOf(false) }
     val fullscreen = ctl.current != null && (act.inPip.value || forceFull || (landscape && !forceMini))
@@ -107,8 +108,12 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
         }
     }
 
+    if (casting) ctl.current?.let { ch ->
+        CastDialog(ch, onDismiss = { casting = false }, onSent = { casting = false; ctl.stop() })
+    }
+
     if (fullscreen) {
-        PlayerBox(ctl, Modifier.fillMaxSize(), full = !act.inPip.value, onBack = shrink, onBuffer = { app.prefs.bufferSeconds = it; ctl.setBuffer(it) })
+        PlayerBox(onCast = { casting = true }, ctl = ctl, modifier = Modifier.fillMaxSize(), full = !act.inPip.value, onBack = shrink, onBuffer = { app.prefs.bufferSeconds = it; ctl.setBuffer(it) })
         return
     }
 
@@ -130,6 +135,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                 }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
             },
             actions = {
+                if (ctl.current != null) IconButton({ casting = true }) { Icon(Icons.Default.Cast, "Enviar a TV") }
                 if (!searching) IconButton({ searching = true }) { Icon(Icons.Default.Search, "Buscar") }
                 IconButton({ refresh() }, enabled = !loading) { Icon(Icons.Default.Refresh, "Actualizar") }
             }
@@ -193,7 +199,8 @@ private val resizeModes = listOf(
 @Composable
 fun PlayerBox(
     ctl: PlayerController, modifier: Modifier, full: Boolean,
-    onExpand: () -> Unit = {}, onBack: () -> Unit = {}, onBuffer: (Int) -> Unit = {}
+    onExpand: () -> Unit = {}, onBack: () -> Unit = {}, onBuffer: (Int) -> Unit = {},
+    onCast: (() -> Unit)? = null
 ) {
     var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
     var view by remember { mutableStateOf<PlayerView?>(null) }
@@ -245,6 +252,7 @@ fun PlayerBox(
                     ctl.current?.name ?: "", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f)
                 )
+                onCast?.let { IconButton(it) { Icon(Icons.Default.Cast, "Enviar a TV", tint = Color.White) } }
                 BufferControl(ctl, onBuffer)
                 VolumeControl(ctl)
                 TextButton({ mode = (mode + 1) % resizeModes.size }) {

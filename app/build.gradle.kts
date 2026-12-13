@@ -9,10 +9,10 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.carpio.tv"
-        minSdk = 29
+        minSdk = 28
         targetSdk = 35
-        versionCode = 5
-        versionName = "0.41"
+        versionCode = 6
+        versionName = "0.5"
     }
     buildTypes {
         release {

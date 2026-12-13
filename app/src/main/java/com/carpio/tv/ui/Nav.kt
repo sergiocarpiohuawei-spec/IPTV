@@ -14,14 +14,21 @@ sealed class Screen {
     data class Browse(val id: Long) : Screen()
     data class Account(val id: Long) : Screen()
     object Settings : Screen()
+    object Receiver : Screen()
 }
 
 @Composable
 fun AppRoot(act: MainActivity) {
     val app = act.application as App
-    var screen by remember { mutableStateOf<Screen>(Screen.Lists) }
+    val isTv = remember {
+        (act.getSystemService(android.app.UiModeManager::class.java).currentModeType ==
+            android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) ||
+            act.packageManager.hasSystemFeature("amazon.hardware.fire_tv")
+    }
+    var screen by remember { mutableStateOf<Screen>(if (isTv) Screen.Receiver else Screen.Lists) }
     val go: (Screen) -> Unit = { screen = it }
-    if (screen != Screen.Lists) BackHandler { screen = Screen.Lists }
+    if (screen == Screen.Lists && isTv) BackHandler { screen = Screen.Receiver }
+    else if (screen != Screen.Lists && screen != Screen.Receiver) BackHandler { screen = Screen.Lists }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when (val s = screen) {
             Screen.Lists -> ListsScreen(app, go)
@@ -29,6 +36,7 @@ fun AppRoot(act: MainActivity) {
             is Screen.Browse -> BrowseScreen(act, app, s.id) { go(Screen.Lists) }
             is Screen.Account -> AccountScreen(app, s.id) { go(Screen.Lists) }
             Screen.Settings -> SettingsScreen(app) { go(Screen.Lists) }
+            Screen.Receiver -> ReceiverScreen(act, app) { go(Screen.Lists) }
         }
     }
 }

@@ -1,0 +1,220 @@
+package com.carpio.tv.data
+
+import android.content.Context
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.InetAddress
+import java.net.MulticastSocket
+import java.net.ServerSocket
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.util.concurrent.TimeUnit
+
+const val RECEIVER_PORT = 8765
+private const val NSD_TYPE = "_carpiotv._tcp."
+
+/** Destino al que enviar: un CarpioTV receptor (Fire TV) o un reproductor DLNA (TV LG, Kodi…). */
+sealed class CastTarget(val name: String, val key: String) {
+    class Carpio(name: String, val host: String, val port: Int) : CastTarget(name, "c:$host:$port")
+    class Dlna(name: String, val controlUrl: String) : CastTarget(name, "d:$controlUrl")
+}
+
+private val castHttp = http.newBuilder().connectTimeout(5, TimeUnit.SECONDS).readTimeout(10, TimeUnit.SECONDS).build()
+
+// ---------- Receptor (Fire TV) ----------
+
+/** Servidor HTTP mínimo: POST /play {"url","name"}  ·  POST /stop */
+class ReceiverServer(private val ctx: Context, private val onCommand: (String, String?, String?) -> Unit) {
+    private var server: ServerSocket? = null
+    private var reg: NsdManager.RegistrationListener? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    fun start() {
+        val ss = ServerSocket(RECEIVER_PORT).also { server = it }
+        Thread {
+            while (!ss.isClosed) {
+                val s = runCatching { ss.accept() }.getOrNull() ?: break
+                runCatching {
+                    s.soTimeout = 5000
+                    val inp = s.getInputStream().bufferedReader()
+                    val first = inp.readLine() ?: ""
+                    var len = 0
+                    while (true) {
+                        val l = inp.readLine() ?: break
+                        if (l.isEmpty()) break
+                        if (l.startsWith("Content-Length:", true)) len = l.substringAfter(':').trim().toInt()
+                    }
+                    val body = CharArray(len).also { var r = 0; while (r < len) { val n = inp.read(it, r, len - r); if (n < 0) break; r += n } }
+                    val path = first.split(" ").getOrNull(1) ?: ""
+                    when {
+                        path.startsWith("/play") -> {
+                            val j = JSONObject(String(body))
+                            main.post { onCommand("play", j.getString("url"), j.optString("name")) }
+                        }
+                        path.startsWith("/stop") -> main.post { onCommand("stop", null, null) }
+                    }
+                    s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK".toByteArray())
+                }
+                runCatching { s.close() }
+            }
+        }.start()
+        val nsd = ctx.getSystemService(NsdManager::class.java)
+        val info = NsdServiceInfo().apply {
+            serviceName = "CarpioTV ${Build.MODEL}"; serviceType = NSD_TYPE; port = RECEIVER_PORT
+        }
+        reg = object : NsdManager.RegistrationListener {
+            override fun onServiceRegistered(i: NsdServiceInfo) {}
+            override fun onRegistrationFailed(i: NsdServiceInfo, e: Int) {}
+            override fun onServiceUnregistered(i: NsdServiceInfo) {}
+            override fun onUnregistrationFailed(i: NsdServiceInfo, e: Int) {}
+        }
+        runCatching { nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, reg) }
+    }
+
+    fun stop() {
+        runCatching { server?.close() }
+        reg?.let { runCatching { ctx.getSystemService(NsdManager::class.java).unregisterService(it) } }
+        reg = null
+    }
+}
+
+/** IP local en la wifi, para mostrarla en el receptor. */
+fun localIp(ctx: Context): String? = runCatching {
+    java.net.NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }
+        .firstOrNull { !it.isLoopbackAddress && it is java.net.Inet4Address }?.hostAddress
+}.getOrNull()
+
+// ---------- Búsqueda de destinos ----------
+
+/** Busca receptores CarpioTV (mDNS) y reproductores DLNA (SSDP). Llama a onFound por cada uno. */
+class CastDiscovery(private val ctx: Context, private val onFound: (CastTarget) -> Unit) {
+    private val main = Handler(Looper.getMainLooper())
+    private val nsd = ctx.getSystemService(NsdManager::class.java)
+    private var disc: NsdManager.DiscoveryListener? = null
+    @Volatile private var running = false
+
+    fun start() {
+        running = true
+        disc = object : NsdManager.DiscoveryListener {
+            override fun onServiceFound(s: NsdServiceInfo) {
+                runCatching {
+                    nsd.resolveService(s, object : NsdManager.ResolveListener {
+                        override fun onResolveFailed(i: NsdServiceInfo, e: Int) {}
+                        override fun onServiceResolved(i: NsdServiceInfo) {
+                            val h = i.host?.hostAddress ?: return
+                            main.post { onFound(CastTarget.Carpio(i.serviceName, h, i.port)) }
+                        }
+                    })
+                }
+            }
+            override fun onDiscoveryStarted(t: String) {}
+            override fun onDiscoveryStopped(t: String) {}
+            override fun onServiceLost(s: NsdServiceInfo) {}
+            override fun onStartDiscoveryFailed(t: String, e: Int) {}
+            override fun onStopDiscoveryFailed(t: String, e: Int) {}
+        }
+        runCatching { nsd.discoverServices(NSD_TYPE, NsdManager.PROTOCOL_DNS_SD, disc) }
+        Thread { ssdp() }.start()
+    }
+
+    private fun ssdp() {
+        val wifi = ctx.applicationContext.getSystemService(WifiManager::class.java)
+        val lock = wifi.createMulticastLock("carpiotv").apply { setReferenceCounted(false); acquire() }
+        val seen = HashSet<String>()
+        try {
+            MulticastSocket().use { sock ->
+                sock.soTimeout = 1500
+                val msg = ("M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: \"ssdp:discover\"\r\nMX: 2\r\n" +
+                    "ST: urn:schemas-upnp-org:service:AVTransport:1\r\n\r\n").toByteArray()
+                val grp = InetAddress.getByName("239.255.255.250")
+                val end = System.currentTimeMillis() + 8000
+                var nextSend = 0L
+                val buf = ByteArray(4096)
+                while (running && System.currentTimeMillis() < end) {
+                    if (System.currentTimeMillis() > nextSend) {
+                        sock.send(DatagramPacket(msg, msg.size, grp, 1900)); nextSend = System.currentTimeMillis() + 2500
+                    }
+                    val p = DatagramPacket(buf, buf.size)
+                    try { sock.receive(p) } catch (_: SocketTimeoutException) { continue }
+                    val txt = String(p.data, 0, p.length)
+                    val loc = txt.lines().firstOrNull { it.startsWith("LOCATION:", true) }
+                        ?.substringAfter(':')?.trim() ?: continue
+                    if (!seen.add(loc)) continue
+                    Thread { describe(loc)?.let { t -> main.post { onFound(t) } } }.start()
+                }
+            }
+        } catch (_: Exception) {
+        } finally { lock.release() }
+    }
+
+    /** Lee la descripción del dispositivo y saca nombre + URL de control de AVTransport. */
+    private fun describe(loc: String): CastTarget? = runCatching {
+        val xml = castHttp.newCall(Request.Builder().url(loc).build()).execute().use { it.body!!.string() }
+        val name = Regex("<friendlyName>(.*?)</friendlyName>", RegexOption.DOT_MATCHES_ALL).find(xml)?.groupValues?.get(1)?.trim() ?: "TV"
+        val svc = Regex("<service>(.*?)</service>", RegexOption.DOT_MATCHES_ALL).findAll(xml)
+            .map { it.groupValues[1] }.firstOrNull { it.contains("AVTransport") } ?: return null
+        val ctrl = Regex("<controlURL>(.*?)</controlURL>").find(svc)?.groupValues?.get(1)?.trim() ?: return null
+        val base = Regex("<URLBase>(.*?)</URLBase>").find(xml)?.groupValues?.get(1)?.trim() ?: loc
+        CastTarget.Dlna(name, URL(URL(base), ctrl).toString())
+    }.getOrNull()
+
+    fun stop() {
+        running = false
+        disc?.let { runCatching { nsd.stopServiceDiscovery(it) } }
+        disc = null
+    }
+}
+
+// ---------- Envío ----------
+
+suspend fun castTo(t: CastTarget, url: String, name: String) = withContext(Dispatchers.IO) {
+    when (t) {
+        is CastTarget.Carpio -> {
+            val body = JSONObject().put("url", url).put("name", name).toString()
+                .toRequestBody("application/json".toMediaType())
+            castHttp.newCall(Request.Builder().url("http://${t.host}:${t.port}/play").post(body).build())
+                .execute().use { if (!it.isSuccessful) error("HTTP ${it.code}") }
+        }
+        is CastTarget.Dlna -> {
+            val mime = when {
+                url.contains(".m3u8") -> "application/vnd.apple.mpegurl"
+                url.contains(".mp4") -> "video/mp4"
+                url.contains(".mkv") -> "video/x-matroska"
+                else -> "video/mp2t"
+            }
+            val didl = "<DIDL-Lite xmlns=\"urn:schemas-upnp-org:metadata-1-0/DIDL-Lite/\" " +
+                "xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:upnp=\"urn:schemas-upnp-org:metadata-1-0/upnp/\">" +
+                "<item id=\"0\" parentID=\"-1\" restricted=\"1\"><dc:title>${esc(name)}</dc:title>" +
+                "<upnp:class>object.item.videoItem</upnp:class>" +
+                "<res protocolInfo=\"http-get:*:$mime:*\">${esc(url)}</res></item></DIDL-Lite>"
+            soap(t.controlUrl, "Stop", "")
+            soap(t.controlUrl, "SetAVTransportURI",
+                "<CurrentURI>${esc(url)}</CurrentURI><CurrentURIMetaData>${esc(didl)}</CurrentURIMetaData>", check = true)
+            soap(t.controlUrl, "Play", "<Speed>1</Speed>", check = true)
+        }
+    }
+}
+
+private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+private fun soap(ctrl: String, action: String, args: String, check: Boolean = false) {
+    val ns = "urn:schemas-upnp-org:service:AVTransport:1"
+    val env = "<?xml version=\"1.0\" encoding=\"utf-8\"?><s:Envelope xmlns:s=\"http://schemas.xmlsoap.org/soap/envelope/\" " +
+        "s:encodingStyle=\"http://schemas.xmlsoap.org/soap/encoding/\"><s:Body><u:$action xmlns:u=\"$ns\">" +
+        "<InstanceID>0</InstanceID>$args</u:$action></s:Body></s:Envelope>"
+    val req = Request.Builder().url(ctrl)
+        .header("SOAPACTION", "\"$ns#$action\"")
+        .post(env.toRequestBody("text/xml; charset=\"utf-8\"".toMediaType())).build()
+    castHttp.newCall(req).execute().use { if (check && !it.isSuccessful) error("La TV respondió ${it.code} a $action") }
+}
