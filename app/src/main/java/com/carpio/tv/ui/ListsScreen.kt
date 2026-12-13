@@ -1,6 +1,8 @@
 package com.carpio.tv.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -22,7 +24,7 @@ import java.util.*
 fun fmtDate(ms: Long, withTime: Boolean = true): String =
     SimpleDateFormat(if (withTime) "dd/MM/yyyy HH:mm" else "dd/MM/yyyy", Locale("es")).format(Date(ms))
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ListsScreen(app: App, go: (Screen) -> Unit) {
     val lists by app.db.playlists().all().collectAsState(initial = null)
@@ -72,7 +74,8 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
             items(l ?: emptyList(), key = { it.id }) { p ->
                 var menu by remember { mutableStateOf(false) }
                 Card(
-                    Modifier.fillMaxWidth().padding(vertical = 6.dp).tvFocus().clickable { go(Screen.Browse(p.id)) }
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp).tvFocus()
+                        .combinedClickable(onLongClick = { menu = true }) { go(Screen.Browse(p.id)) }
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (p.type == "XTREAM") Icons.Default.Dns else Icons.Default.List, null, tint = Accent)
@@ -89,7 +92,7 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
                             }
                         }
                         Box {
-                            IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Opciones") }
+                            IconButton({ menu = true }, Modifier.tvFocus()) { Icon(Icons.Default.MoreVert, "Opciones") }
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem({ Text("Editar") }, { menu = false; go(Screen.Edit(p.id)) })
                                 if (app.repo.xtreamOf(p) != null)
