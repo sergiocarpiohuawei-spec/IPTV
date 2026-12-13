@@ -300,7 +300,6 @@ fun PlayerBox(
                 )
                 onCast?.let { IconButton(it) { Icon(Icons.Default.Cast, "Enviar a TV", tint = Color.White) } }
                 IconButton({ tech = !tech }) { Icon(Icons.Default.Info, "Info técnica", tint = if (tech) Accent else Color.White) }
-                IconButton({ opts = true }) { Icon(Icons.Default.Settings, "Opciones", tint = Color.White) }
                 VolumeControl(ctl)
                 TextButton({ mode = (mode + 1) % resizeModes.size }) {
                     Icon(Icons.Default.AspectRatio, null, tint = Color.White)
@@ -308,6 +307,12 @@ fun PlayerBox(
                 }
             }
         }
+        // Engranaje grande y fácil de pulsar mientras se ven los controles
+        if (full && controls) FilledIconButton(
+            { opts = true },
+            Modifier.align(Alignment.CenterEnd).padding(end = 24.dp).size(64.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC1C1F27), contentColor = Color.White)
+        ) { Icon(Icons.Default.Settings, "Opciones", Modifier.size(36.dp)) }
         if (full && tech) TechInfoBox(ctl, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 72.dp))
         ctl.status?.let {
             Text(
@@ -380,17 +385,26 @@ fun PlayerOptionsDialog(ctl: PlayerController, onBuffer: (Int) -> Unit, close: (
                 Text("Buffer: $v segundos", style = MaterialTheme.typography.titleMedium)
                 Text("Más buffer = menos cortes, pero tarda más en arrancar.", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedButton({ set(v - 1) }, Modifier.tvFocus()) { Text("−") }
-                    OutlinedButton({ set(v + 1) }, Modifier.tvFocus()) { Text("+") }
+                    OutlinedButton({ set(v - 1) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("−") }
+                    OutlinedButton({ set(v + 1) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("+") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(3, 10, 30, 60).forEach { x -> TextButton({ set(x) }, Modifier.tvFocus()) { Text("${x}s") } }
+                    listOf(3, 10, 30, 60).forEach { x ->
+                        TextButton({ set(x) },
+                            Modifier.tvFocus().background(if (v == x) Accent.copy(alpha = 0.25f) else Color.Transparent, RoundedCornerShape(8.dp)),
+                            colors = whiteBtn()) { Text("${x}s") }
+                    }
                 }
             }
         },
         confirmButton = {
             Button({ if (v != ctl.bufferSeconds) onBuffer(v); close() }, Modifier.tvFocus()) { Text("Aplicar") }
         },
-        dismissButton = { TextButton(close, Modifier.tvFocus()) { Text("Cancelar") } }
+        dismissButton = { TextButton(close, Modifier.tvFocus(), colors = whiteBtn()) { Text("Cancelar") } },
+        containerColor = Color(0xFF1C1F27), iconContentColor = Accent,
+        titleContentColor = Color.White, textContentColor = Color(0xFFDDDDDD)
     )
 }
+
+@Composable
+private fun whiteBtn() = ButtonDefaults.textButtonColors(contentColor = Color.White)

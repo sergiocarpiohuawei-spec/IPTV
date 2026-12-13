@@ -11,9 +11,13 @@ val Accent = Color(0xFFE53935)
 fun CarpioTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Accent, secondary = Color(0xFFFF7043),
+            primary = Accent, onPrimary = Color.White,
+            secondary = Color(0xFFE6E6E6), onSecondary = Color(0xFF111111),
+            tertiary = Color.White,
             background = Color(0xFF0E0F13), surface = Color(0xFF1C1F27),
-            surfaceVariant = Color(0xFF22252D)
+            surfaceVariant = Color(0xFF22252D),
+            surfaceContainerHigh = Color(0xFF1C1F27), surfaceContainerHighest = Color(0xFF262A33),
+            surfaceContainer = Color(0xFF1C1F27), outline = Color(0xFF787C86)
         ),
         content = content
     )

@@ -9,6 +9,7 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -51,18 +52,21 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
     var showInfo by remember { mutableStateOf(true) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(opts) { if (!opts) runCatching { focus.requestFocus() } }
-    LaunchedEffect(info, ctl.current) { showInfo = true; delay(8000); showInfo = false }
+    LaunchedEffect(info, ctl.current, opts) { showInfo = true; delay(6000); if (!opts) showInfo = false }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .focusRequester(focus).focusable()
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val wasHidden = !showInfo
+                info++ // cualquier tecla muestra la barra con el engranaje
                 when (e.nativeKeyEvent.keyCode) {
                     AKey.KEYCODE_DPAD_UP, AKey.KEYCODE_CHANNEL_UP -> { ctl.zap(-1); true }
                     AKey.KEYCODE_DPAD_DOWN, AKey.KEYCODE_CHANNEL_DOWN -> { ctl.zap(1); true }
-                    AKey.KEYCODE_DPAD_LEFT -> { mode = (mode + resizeModes.size - 1) % resizeModes.size; info++; true }
-                    AKey.KEYCODE_DPAD_RIGHT -> { mode = (mode + 1) % resizeModes.size; info++; true }
-                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER, AKey.KEYCODE_MENU -> { info++; opts = true; true }
+                    AKey.KEYCODE_DPAD_LEFT -> { mode = (mode + resizeModes.size - 1) % resizeModes.size; true }
+                    AKey.KEYCODE_DPAD_RIGHT -> { mode = (mode + 1) % resizeModes.size; true }
+                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> { if (!wasHidden) opts = true; true }
+                    AKey.KEYCODE_MENU -> { opts = true; true }
                     else -> false
                 }
             }
@@ -80,12 +84,22 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
         ) {
             Text(ctl.current?.name ?: "", color = Color.White, fontSize = 28.sp)
             Text(
-                "▲▼ cambiar canal   ◀▶ aspecto: ${resizeModes[mode].second}   OK ⚙ opciones   ATRÁS salir",
+                "▲▼ cambiar canal   ◀▶ aspecto: ${resizeModes[mode].second}   ATRÁS salir",
                 color = Color.LightGray, fontSize = 16.sp
             )
             var t by remember { mutableStateOf(ctl.techInfo()) }
             LaunchedEffect(Unit) { while (true) { t = ctl.techInfo(); delay(1000) } }
             Text(t, color = Color.LightGray, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+        }
+        if (showInfo && !opts) Row(
+            Modifier.align(Alignment.BottomEnd).padding(32.dp)
+                .background(Color(0xCC1C1F27), RoundedCornerShape(40.dp))
+                .border(3.dp, Accent, RoundedCornerShape(40.dp))
+                .padding(horizontal = 22.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Default.Settings, "Opciones", tint = Color.White, modifier = Modifier.size(40.dp))
+            Text("  OK  Opciones", color = Color.White, fontSize = 22.sp)
         }
         ctl.status?.let {
             Text(it, color = Color.White, fontSize = 20.sp,
