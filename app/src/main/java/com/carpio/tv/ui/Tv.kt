@@ -3,6 +3,7 @@ package com.carpio.tv.ui
 import android.view.KeyEvent as AKey
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -56,19 +57,16 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
     var opts by remember { mutableStateOf(false) }
     var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
     var aspectMsg by remember { mutableIntStateOf(0) }
-    // Botones: 0 lista, 1 anterior, 2 −10 s, 3 pausa, 4 directo, 5 opciones
-    var sel by remember { mutableIntStateOf(3) }
+    // Botones: 0 lista, 1 pausa, 2 opciones
+    var sel by remember { mutableIntStateOf(1) }
     var panel by remember { mutableStateOf(false) }
     var toast by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(toast) { if (toast != null) { delay(2500); toast = null } }
     fun act(i: Int) {
         when (i) {
             0 -> panel = true
-            1 -> ctl.playPrevious()
-            2 -> if (!ctl.rewind()) toast = "Retroceder no disponible en este canal (TS). Usa HLS en la lista Xtream."
-            3 -> ctl.togglePause()
-            4 -> ctl.goLive()
-            5 -> opts = true
+            1 -> ctl.togglePause()
+            2 -> opts = true
         }
     }
     var showAspect by remember { mutableStateOf(false) }
@@ -91,11 +89,8 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
                     AKey.KEYCODE_DPAD_UP, AKey.KEYCODE_CHANNEL_UP -> { ctl.zap(-1); true }
                     AKey.KEYCODE_DPAD_DOWN, AKey.KEYCODE_CHANNEL_DOWN -> { ctl.zap(1); true }
                     AKey.KEYCODE_DPAD_LEFT -> { if (!wasHidden) sel = (sel - 1).coerceAtLeast(0); true }
-                    AKey.KEYCODE_DPAD_RIGHT -> { if (!wasHidden) sel = (sel + 1).coerceAtMost(5); true }
+                    AKey.KEYCODE_DPAD_RIGHT -> { if (!wasHidden) sel = (sel + 1).coerceAtMost(2); true }
                     AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> { if (!wasHidden) act(sel); true }
-                    AKey.KEYCODE_MEDIA_REWIND -> { act(2); true }
-                    AKey.KEYCODE_MEDIA_FAST_FORWARD -> { act(4); true }
-                    AKey.KEYCODE_LAST_CHANNEL -> { act(1); true }
                     AKey.KEYCODE_MEDIA_PLAY_PAUSE, AKey.KEYCODE_MEDIA_PAUSE, AKey.KEYCODE_MEDIA_PLAY -> { ctl.togglePause(); true }
                     AKey.KEYCODE_MENU -> { opts = true; true }
                     else -> false
@@ -134,9 +129,9 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             listOf(
-                Icons.Default.List, Icons.Default.SwapHoriz, Icons.Default.Replay10,
+                Icons.Default.List,
                 if (ctl.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                Icons.Default.LiveTv, Icons.Default.Settings
+                Icons.Default.Settings
             ).forEachIndexed { i, ic ->
                 Box(
                     Modifier.background(Color(0xCC1C1F27), RoundedCornerShape(40.dp))
@@ -235,5 +230,21 @@ fun PausedBadge(ctl: PlayerController, modifier: Modifier) {
     ) {
         Text("⏸ Pausa", color = Color.White, fontSize = 30.sp)
         Text("Buffer cargado: ${"%.0f".format(secs)} s de ${ctl.bufferSeconds} s", color = Color.LightGray, fontSize = 18.sp)
+    }
+}
+
+/** Mantener pulsado OK en el mando: lanza [onLong] y evita el clic normal al soltar. */
+fun Modifier.tvLongPress(onLong: () -> Unit): Modifier = composed {
+    var fired by remember { mutableStateOf(false) }
+    onPreviewKeyEvent { e ->
+        val k = e.nativeKeyEvent.keyCode
+        if (k != AKey.KEYCODE_DPAD_CENTER && k != AKey.KEYCODE_ENTER) return@onPreviewKeyEvent false
+        when (e.type) {
+            KeyEventType.KeyDown -> if (e.nativeKeyEvent.repeatCount > 0) {
+                if (!fired) { fired = true; onLong() }; true
+            } else { fired = false; false }
+            KeyEventType.KeyUp -> if (fired) { fired = false; true } else false
+            else -> false
+        }
     }
 }

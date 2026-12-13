@@ -226,9 +226,6 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
       }
       CastBar()
       Row(Modifier.fillMaxSize()) {
-        if (app.isTv && folder == null && query.isBlank() && pinned.isNotEmpty())
-            PinnedStrip(pinned, resolved, ctl.current?.name, horizontal = false, modifier = Modifier.width(300.dp).fillMaxHeight(),
-                onClick = { playPinned(it) }, onLong = { p -> resolved[p.name]?.firstOrNull()?.let { pinTarget = it } ?: scope.launch { app.db.pinned().remove(id, p.name) } })
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (ctl.current != null && !app.isTv) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = expand)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -274,6 +271,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                             ),
                             trailingContent = if (ch.name in pinnedNames) ({ Icon(Icons.Default.PushPin, "Fijo", tint = Accent, modifier = Modifier.size(18.dp)) }) else null,
                             modifier = Modifier.let { if (sel) it.focusRequester(playingFocus) else it }.tvFocus()
+                                .tvLongPress { pinTarget = ch }
                                 .combinedClickable(onLongClick = { pinTarget = ch }) {
                                 // Tele: 1.er OK = miniatura, 2.º OK sobre el mismo canal = pantalla completa
                                 if (app.isTv && ctl.current?.id == ch.id) tvFull = true else ctl.play(ch, channels)
@@ -289,6 +287,13 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             Text(ctl.current?.name ?: "", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
             Text("Pulsa OK otra vez sobre el canal para verlo a pantalla completa", color = Color.Gray,
                 style = MaterialTheme.typography.bodySmall)
+        }
+        // Tele: columna de canales fijos a la derecha
+        if (app.isTv) Column(Modifier.width(280.dp).fillMaxHeight()) {
+            if (pinned.isEmpty()) Text("Canales fijos\n\nMantén pulsado OK sobre un canal para fijarlo", Modifier.padding(12.dp),
+                color = Color.Gray, style = MaterialTheme.typography.bodySmall)
+            else PinnedStrip(pinned, resolved, ctl.current?.name, horizontal = false, modifier = Modifier.fillMaxSize(),
+                onClick = { playPinned(it) }, onLong = { p -> resolved[p.name]?.firstOrNull()?.let { pinTarget = it } ?: scope.launch { app.db.pinned().remove(id, p.name) } })
         }
       }
       }
@@ -400,18 +405,9 @@ fun PlayerBox(
         if (full && ctl.paused) PausedBadge(ctl, Modifier.align(Alignment.Center))
         if (full && controls) {
             val c = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC1C1F27), contentColor = Color.White)
-            // Izquierda: lista de canales y canal anterior
-            Column(Modifier.align(Alignment.CenterStart).padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                FilledIconButton({ panel = true; touch++ }, Modifier.size(56.dp), colors = c) { Icon(Icons.Default.List, "Canales") }
-                FilledIconButton({ ctl.playPrevious(); touch++ }, Modifier.size(56.dp), colors = c, enabled = ctl.hasPrevious) {
-                    Icon(Icons.Default.SwapHoriz, "Canal anterior")
-                }
-            }
-            // Abajo: retroceder 10 s y volver al directo
-            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                FilledIconButton({ if (!ctl.rewind()) toast = "Retroceder no disponible en este canal (formato TS). Usa HLS en la lista Xtream."; touch++ },
-                    Modifier.size(56.dp), colors = c) { Icon(Icons.Default.Replay10, "Retroceder 10 s") }
-                FilledIconButton({ ctl.goLive(); touch++ }, Modifier.size(56.dp), colors = c) { Icon(Icons.Default.LiveTv, "Ir al directo") }
+            // Izquierda: lista de canales
+            FilledIconButton({ panel = true; touch++ }, Modifier.align(Alignment.CenterStart).padding(start = 24.dp).size(56.dp), colors = c) {
+                Icon(Icons.Default.List, "Canales")
             }
         }
         if (full && panel) ChannelPanel(ctl, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(300.dp),
@@ -566,7 +562,7 @@ private fun PinnedStrip(
     fun Tile(p: com.carpio.tv.data.Pinned) {
         val ch = resolved[p.name]?.firstOrNull()
         val playing = p.name == playingName
-        val m = Modifier.tvFocus().combinedClickable(onLongClick = { onLong(p) }) { onClick(p) }
+        val m = Modifier.tvFocus().tvLongPress { onLong(p) }.combinedClickable(onLongClick = { onLong(p) }) { onClick(p) }
             .alpha(if (ch == null) 0.4f else 1f)
             .background(if (playing) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent, RoundedCornerShape(8.dp))
             .padding(6.dp)

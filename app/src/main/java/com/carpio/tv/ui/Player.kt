@@ -124,16 +124,9 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     val channels: List<Channel> get() = list
     val hasPrevious get() = prev != null
 
-    fun playPrevious() { prev?.let { (c, l) -> play(c, l) } }
 
-    /** Retrocede 10 s si el canal lo permite (HLS). Devuelve false si no se puede. */
-    fun rewind(ms: Long = 10_000): Boolean {
-        if (!player.isCurrentMediaItemSeekable) return false
-        player.seekTo((player.currentPosition - ms).coerceAtLeast(0)); return true
-    }
 
     /** Vuelve al directo. */
-    fun goLive() { if (player.isCurrentMediaItemSeekable) player.seekToDefaultPosition() }
 
 
     fun play(ch: Channel, siblings: List<Channel>) {
