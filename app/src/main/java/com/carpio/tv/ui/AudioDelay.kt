@@ -20,7 +20,7 @@ class AudioDelayProcessor : BaseAudioProcessor() {
 
     override fun onConfigure(f: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (f.encoding != C.ENCODING_PCM_16BIT && f.encoding != C.ENCODING_PCM_FLOAT)
-            throw AudioProcessor.UnhandledAudioFormatException(f)
+            return AudioProcessor.AudioFormat.NOT_SET  // formato no soportado: se deja pasar sin tocar
         frameBytes = f.bytesPerFrame; rate = f.sampleRate
         return f
     }

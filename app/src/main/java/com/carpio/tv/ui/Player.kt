@@ -43,9 +43,10 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     private fun build(): ExoPlayer {
         val bufMs = effectiveBuffer * 1000
         // FFmpeg como decodificador de audio de respaldo: AC3, E-AC3, MP2, DTS… que muchos móviles no traen
-        delay = AudioDelayProcessor().also { if (audioOffsetMs != 0) it.shift(audioOffsetMs) }
-        val proc = delay!!
-        val renderers = object : DefaultRenderersFactory(ctx) {
+        // El procesador de sincronía solo se monta si se ha ajustado; si no, el audio va por el camino normal
+        delay = if (audioOffsetMs != 0) AudioDelayProcessor().also { it.shift(audioOffsetMs) } else null
+        val proc = delay
+        val renderers = if (proc == null) DefaultRenderersFactory(ctx) else object : DefaultRenderersFactory(ctx) {
             override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
                 androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(proc))
@@ -148,7 +149,8 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     fun setAudioOffset(ms: Int) {
         val d = ms - audioOffsetMs
         audioOffsetMs = ms
-        delay?.shift(d)
+        val p = delay
+        if (p != null && ms != 0) p.shift(d) else rebuild()
     }
 
     fun play(ch: Channel, siblings: List<Channel>) {
