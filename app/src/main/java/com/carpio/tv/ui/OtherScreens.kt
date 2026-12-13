@@ -103,7 +103,7 @@ fun UpdateSection() {
     val current = com.carpio.tv.BuildConfig.VERSION_CODE
     Text("Actualizaciones", style = MaterialTheme.typography.titleMedium)
     Text("Versión instalada: v${com.carpio.tv.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedButton({
             msg = "Buscando…"; info = null
             scope.launch {
@@ -114,7 +114,7 @@ fun UpdateSection() {
                     }
                     .onFailure { msg = "No se pudo comprobar: ${it.message}" }
             }
-        }, Modifier.tvFocus(), enabled = prog == null) { Text("Buscar actualizaciones") }
+        }, Modifier.fillMaxWidth().tvFocus(), enabled = prog == null) { Text("Buscar actualizaciones") }
         if (info != null) Button({
             prog = 0f
             scope.launch {
@@ -122,7 +122,7 @@ fun UpdateSection() {
                     .onSuccess { msg = "Pulsa Instalar en la ventana de Android."; prog = null }
                     .onFailure { msg = "Error al descargar: ${it.message}"; prog = null }
             }
-        }, Modifier.tvFocus(), enabled = prog == null) { Text("Descargar e instalar") }
+        }, Modifier.fillMaxWidth().tvFocus(), enabled = prog == null) { Text("Descargar e instalar") }
     }
     prog?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
     msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
