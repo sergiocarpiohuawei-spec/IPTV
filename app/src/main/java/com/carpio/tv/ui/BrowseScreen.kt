@@ -20,6 +20,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -82,6 +83,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
     var casting by remember { mutableStateOf(false) }
+    var multi by remember { mutableStateOf(false) }
     var forceFull by remember { mutableStateOf(false) }
     var forceMini by remember { mutableStateOf(false) }
     var tvFull by remember { mutableStateOf(false) }
@@ -119,6 +121,12 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
         CastDialog(ch, onDismiss = { casting = false }, onSent = { casting = false; ctl.stop() })
     }
 
+    if (multi) {
+        BackHandler { multi = false }
+        LaunchedEffect(Unit) { ctl.stop() }
+        MultiScreen(act, app, channels) { multi = false }
+        return
+    }
     if (fullscreen && app.isTv) { TvPlayer(ctl); return }
     if (fullscreen) {
         PlayerBox(onCast = { casting = true }, ctl = ctl, modifier = Modifier.fillMaxSize(), full = !act.inPip.value, onBack = shrink, onBuffer = { app.prefs.bufferSeconds = it; ctl.setBuffer(it) })
@@ -152,6 +160,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             },
             actions = {
                 if (ctl.current != null) IconButton({ casting = true }) { Icon(Icons.Default.Cast, "Enviar a TV") }
+                if (app.isTv && folder != null) IconButton({ multi = true }) { Icon(Icons.Default.GridView, "Multipantalla") }
                 if (!searching) IconButton({ searching = true }) { Icon(Icons.Default.Search, "Buscar") }
                 IconButton({ refresh() }, enabled = !loading) { Icon(Icons.Default.Refresh, "Actualizar") }
             }
@@ -185,10 +194,14 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                             headlineContent = { Text(ch.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = if (folder == null) ({ Text(ch.groupName, maxLines = 1) }) else null,
                             leadingContent = { Logo(ch.logo) },
+                            trailingContent = when (ctl.health[ch.id]) {
+                                false -> ({ Text("caído", color = Accent, style = MaterialTheme.typography.labelSmall) })
+                                else -> null
+                            },
                             colors = ListItemDefaults.colors(
                                 containerColor = if (sel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
                             ),
-                            modifier = Modifier.tvFocus().clickable {
+                            modifier = Modifier.alpha(if (ctl.health[ch.id] == false) 0.4f else 1f).tvFocus().clickable {
                                 // Tele: 1.er OK = miniatura, 2.º OK sobre el mismo canal = pantalla completa
                                 if (app.isTv && ctl.current?.id == ch.id) tvFull = true else ctl.play(ch, channels)
                             }
@@ -235,6 +248,7 @@ fun PlayerBox(
 ) {
     var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
     var view by remember { mutableStateOf<PlayerView?>(null) }
+    var tech by remember { mutableStateOf(false) }
     var controls by remember { mutableStateOf(false) }
     Box(modifier.background(Color.Black)) {
         AndroidView(
@@ -284,6 +298,7 @@ fun PlayerBox(
                     modifier = Modifier.weight(1f)
                 )
                 onCast?.let { IconButton(it) { Icon(Icons.Default.Cast, "Enviar a TV", tint = Color.White) } }
+                IconButton({ tech = !tech }) { Icon(Icons.Default.Info, "Info técnica", tint = if (tech) Accent else Color.White) }
                 BufferControl(ctl, onBuffer)
                 VolumeControl(ctl)
                 TextButton({ mode = (mode + 1) % resizeModes.size }) {
@@ -292,6 +307,7 @@ fun PlayerBox(
                 }
             }
         }
+        if (full && tech) TechInfoBox(ctl, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 72.dp))
         ctl.status?.let {
             Text(
                 it, color = Color.White,
@@ -338,4 +354,13 @@ private fun BufferControl(ctl: PlayerController, onBuffer: (Int) -> Unit) {
         valueRange = 1f..60f, steps = 58,
         modifier = Modifier.width(140.dp)
     )
+}
+
+/** Caja con la info técnica; se refresca cada segundo. */
+@Composable
+fun TechInfoBox(ctl: PlayerController, modifier: Modifier) {
+    var txt by remember { mutableStateOf(ctl.techInfo()) }
+    LaunchedEffect(ctl.player, ctl.current) { while (true) { txt = ctl.techInfo(); kotlinx.coroutines.delay(1000) } }
+    Text(txt, color = Color.White, style = MaterialTheme.typography.bodySmall,
+        modifier = modifier.background(Color(0xAA000000), RoundedCornerShape(8.dp)).padding(10.dp))
 }

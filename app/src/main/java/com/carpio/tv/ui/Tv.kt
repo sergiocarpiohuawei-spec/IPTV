@@ -49,7 +49,7 @@ fun TvPlayer(ctl: PlayerController) {
     var showInfo by remember { mutableStateOf(true) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    LaunchedEffect(info, ctl.current) { showInfo = true; delay(4000); showInfo = false }
+    LaunchedEffect(info, ctl.current) { showInfo = true; delay(8000); showInfo = false }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .focusRequester(focus).focusable()
@@ -81,6 +81,9 @@ fun TvPlayer(ctl: PlayerController) {
                 "▲▼ cambiar canal   ◀▶ aspecto: ${resizeModes[mode].second}   ATRÁS salir",
                 color = Color.LightGray, fontSize = 16.sp
             )
+            var t by remember { mutableStateOf(ctl.techInfo()) }
+            LaunchedEffect(Unit) { while (true) { t = ctl.techInfo(); delay(1000) } }
+            Text(t, color = Color.LightGray, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
         }
         ctl.status?.let {
             Text(it, color = Color.White, fontSize = 20.sp,
