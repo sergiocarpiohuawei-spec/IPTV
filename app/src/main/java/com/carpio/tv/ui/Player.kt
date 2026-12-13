@@ -26,9 +26,6 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     var status by mutableStateOf<String?>(null); private set
     var muted by mutableStateOf(false); private set
     private var list: List<Channel> = emptyList()
-    /** Estado de los canales de la carpeta en reproducción: id -> true (funciona) / false (caído). */
-    val health = mutableStateMapOf<Long, Boolean>()
-    private var checker: Thread? = null
     private var retries = 0
     private val handler = Handler(Looper.getMainLooper())
     // Se crea al final: build() usa los campos de arriba
@@ -75,7 +72,6 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     }
 
     fun play(ch: Channel, siblings: List<Channel>) {
-        if (siblings.map { it.id } != list.map { it.id }) startHealthCheck(siblings)
         list = siblings
         current = ch
         retries = 0
@@ -103,31 +99,10 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         status = null
     }
 
-    fun release() { handler.removeCallbacksAndMessages(null); checker?.interrupt(); player.release() }
+    fun release() { handler.removeCallbacksAndMessages(null); player.release() }
 
     /** Silencia/activa el audio sin tocar el botón de silencio (multipantalla). */
     fun setAudible(on: Boolean) { player.volume = if (on && !muted) 1f else 0f }
-
-    /** Comprueba de uno en uno (para no gastar conexiones) qué canales de la carpeta responden. */
-    private fun startHealthCheck(chs: List<Channel>) {
-        checker?.interrupt()
-        health.clear()
-        if (chs.size <= 1) return
-        checker = Thread {
-            val client = http.newBuilder()
-                .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
-                .readTimeout(6, java.util.concurrent.TimeUnit.SECONDS).build()
-            for (c in chs) {
-                if (Thread.currentThread().isInterrupted) return@Thread
-                if (c.id == current?.id) { handler.post { health[c.id] = true }; continue }
-                val ok = runCatching {
-                    client.newCall(okhttp3.Request.Builder().url(c.url).header("User-Agent", USER_AGENT).build())
-                        .execute().use { r -> r.isSuccessful && (r.body?.byteStream()?.read() ?: -1) >= 0 }
-                }.getOrDefault(false)
-                handler.post { health[c.id] = ok }
-            }
-        }.apply { isDaemon = true; start() }
-    }
 
     /** Texto con la información técnica del canal actual. */
     fun techInfo(): String {

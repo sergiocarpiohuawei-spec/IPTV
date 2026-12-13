@@ -194,14 +194,10 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                             headlineContent = { Text(ch.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             supportingContent = if (folder == null) ({ Text(ch.groupName, maxLines = 1) }) else null,
                             leadingContent = { Logo(ch.logo) },
-                            trailingContent = when (ctl.health[ch.id]) {
-                                false -> ({ Text("caído", color = Accent, style = MaterialTheme.typography.labelSmall) })
-                                else -> null
-                            },
                             colors = ListItemDefaults.colors(
                                 containerColor = if (sel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
                             ),
-                            modifier = Modifier.alpha(if (ctl.health[ch.id] == false) 0.4f else 1f).tvFocus().clickable {
+                            modifier = Modifier.tvFocus().clickable {
                                 // Tele: 1.er OK = miniatura, 2.º OK sobre el mismo canal = pantalla completa
                                 if (app.isTv && ctl.current?.id == ch.id) tvFull = true else ctl.play(ch, channels)
                             }
