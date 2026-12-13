@@ -121,6 +121,9 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
         CastDialog(ch, onDismiss = { casting = false }, onSent = { casting = false; ctl.stop() })
     }
 
+    // Miniatura = buffer mínimo; pantalla completa = buffer configurado
+    LaunchedEffect(fullscreen) { ctl.usePreview(!fullscreen) }
+
     if (multi) {
         BackHandler { multi = false }
         LaunchedEffect(Unit) { ctl.stop() }

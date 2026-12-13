@@ -22,6 +22,9 @@ import com.carpio.tv.data.http
 @OptIn(UnstableApi::class)
 class PlayerController(private val ctx: Context, bufferSeconds: Int, val defaultAspect: Int = 0) {
     var bufferSeconds by mutableIntStateOf(bufferSeconds); private set
+    /** Miniatura / vista previa: buffer mínimo para que arranque al momento. */
+    var preview by mutableStateOf(false); private set
+    private val effectiveBuffer get() = if (preview) PREVIEW_BUFFER else bufferSeconds
     var current by mutableStateOf<Channel?>(null); private set
     var status by mutableStateOf<String?>(null); private set
     var muted by mutableStateOf(false); private set
@@ -32,7 +35,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     var player: ExoPlayer by mutableStateOf(build()); private set
 
     private fun build(): ExoPlayer {
-        val bufMs = bufferSeconds * 1000
+        val bufMs = effectiveBuffer * 1000
         // FFmpeg como decodificador de audio de respaldo: AC3, E-AC3, MP2, DTS… que muchos móviles no traen
         val renderers = DefaultRenderersFactory(ctx)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -65,6 +68,17 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     fun setBuffer(seconds: Int) {
         if (seconds == bufferSeconds) return
         bufferSeconds = seconds
+        if (!preview) rebuild()
+    }
+
+    /** Cambia entre miniatura (buffer mínimo) y pantalla completa (buffer configurado). */
+    fun usePreview(on: Boolean) {
+        if (on == preview) return
+        preview = on
+        if (PREVIEW_BUFFER != bufferSeconds) rebuild()
+    }
+
+    private fun rebuild() {
         handler.removeCallbacksAndMessages(null)
         player.release()
         player = build()
@@ -121,9 +135,9 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
             sb.append("Audio: ${codec(a.sampleMimeType)} ${a.channelCount} canales ${a.sampleRate / 1000.0} kHz")
             a.language?.let { sb.append(" · $it") }
         } else sb.append("Audio: — (sin pista de audio decodificable)")
-        sb.append("\nBuffer: ${"%.1f".format(buf)} s de ${bufferSeconds} s")
+        sb.append("\nBuffer: ${"%.1f".format(buf)} s de ${effectiveBuffer} s" + if (preview) " (miniatura)" else "")
         return sb.toString()
     }
 
-    companion object { const val MAX_RETRIES = 5 }
+    companion object { const val MAX_RETRIES = 5; const val PREVIEW_BUFFER = 1 }
 }
