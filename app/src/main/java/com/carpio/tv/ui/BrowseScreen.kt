@@ -543,7 +543,7 @@ private fun PinnedStrip(
             .alpha(if (ch == null) 0.4f else 1f)
             .background(if (playing) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent, RoundedCornerShape(8.dp))
             .padding(6.dp)
-        if (horizontal) Column(m.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        if (horizontal) Column(Modifier.width(80.dp).then(m), horizontalAlignment = Alignment.CenterHorizontally) {
             Logo(ch?.logo)
             Text(p.name, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             if (ch == null) Text("no disponible", fontSize = 10.sp, color = Accent)
