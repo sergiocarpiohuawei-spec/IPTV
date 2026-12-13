@@ -2,6 +2,8 @@ package com.carpio.tv.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.*
@@ -9,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.carpio.tv.App
+import kotlinx.coroutines.launch
 import com.carpio.tv.data.AccountInfo
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -59,7 +62,7 @@ fun SettingsScreen(app: App, back: () -> Unit) {
         TopAppBar(title = { Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { AppBrand(showName = false); Text("  " + "Ajustes") } },
             navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") } })
     }) { pad ->
-        Column(Modifier.padding(pad).padding(16.dp)) {
+        Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState())) {
             Text("Buffer: ${buf.toInt()} segundos", style = MaterialTheme.typography.titleMedium)
             Text("Más buffer = menos cortes, pero tarda más en arrancar el canal.",
                 style = MaterialTheme.typography.bodySmall)
@@ -82,9 +85,49 @@ fun SettingsScreen(app: App, back: () -> Unit) {
                     Text(label)
                 }
             }
+            Spacer(Modifier.height(24.dp))
+            UpdateSection()
             Spacer(Modifier.height(16.dp))
             Text("El formato de emisión (MPEG-TS / HLS) se elige en cada lista Xtream.",
                 style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+/** Ajustes → Buscar actualizaciones (descarga desde GitHub e instala). */
+@Composable
+private fun UpdateSection() {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var msg by remember { mutableStateOf<String?>(null) }
+    var info by remember { mutableStateOf<com.carpio.tv.data.UpdateInfo?>(null) }
+    var prog by remember { mutableStateOf<Float?>(null) }
+    val current = com.carpio.tv.BuildConfig.VERSION_CODE
+    Text("Actualizaciones", style = MaterialTheme.typography.titleMedium)
+    Text("Versión instalada: v${com.carpio.tv.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedButton({
+            msg = "Buscando…"; info = null
+            scope.launch {
+                runCatching { com.carpio.tv.data.checkUpdate() }
+                    .onSuccess {
+                        if (it.versionCode > current) { info = it; msg = "Nueva versión v${it.versionName} disponible. ${it.notes}" }
+                        else msg = "Ya tienes la última versión."
+                    }
+                    .onFailure { msg = "No se pudo comprobar: ${it.message}" }
+            }
+        }, Modifier.tvFocus(), enabled = prog == null) { Text("Buscar actualizaciones") }
+        if (info != null) Button({
+            prog = 0f
+            scope.launch {
+                runCatching { com.carpio.tv.data.downloadAndInstall(ctx) { prog = it } }
+                    .onSuccess { msg = "Pulsa Instalar en la ventana de Android."; prog = null }
+                    .onFailure { msg = "Error al descargar: ${it.message}"; prog = null }
+            }
+        }, Modifier.tvFocus(), enabled = prog == null) { Text("Descargar e instalar") }
+    }
+    prog?.let { LinearProgressIndicator(progress = { it }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) }
+    msg?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary) }
+    Text("Si es la primera vez, Android pedirá permitir instalar apps desde CarpioTV.",
+        style = MaterialTheme.typography.bodySmall, color = androidx.compose.ui.graphics.Color.Gray)
 }
