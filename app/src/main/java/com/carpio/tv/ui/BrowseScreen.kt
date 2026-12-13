@@ -30,6 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -144,24 +145,10 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
 
     Scaffold(topBar = {
         TopAppBar(
-            title = {
-                if (searching) TextField(
-                    query, { query = it }, singleLine = true,
-                    placeholder = { Text(if (folder != null) "Buscar en $folder" else "Buscar en toda la lista") },
-                    colors = TextFieldDefaults.colors(
-                        focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) else Column {
-                    Text(playlist?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        style = if (folder != null) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleLarge,
-                        color = if (folder != null) Color.Gray else Color.Unspecified)
-                    folder?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                }
-            },
+            title = {},
             navigationIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppBrand(showName = !searching)
+                    AppBrand()
                     IconButton({
                         when { searching -> { searching = false; query = "" }; folder != null -> folder = null; else -> back() }
                     }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
@@ -170,12 +157,39 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             actions = {
                 if (ctl.current != null) IconButton({ casting = true }) { Icon(Icons.Default.Cast, "Enviar a TV") }
                 if (app.isTv && folder != null) IconButton({ multi = true }) { Icon(Icons.Default.GridView, "Multipantalla") }
-                if (!searching) IconButton({ searching = true }) { Icon(Icons.Default.Search, "Buscar") }
+                IconButton({ if (searching) { searching = false; query = "" } else searching = true }) {
+                    Icon(Icons.Default.Search, "Buscar", tint = if (searching) Accent else LocalContentColor.current)
+                }
                 IconButton({ refresh() }, enabled = !loading) { Icon(Icons.Default.Refresh, "Actualizar") }
             }
         )
     }) { pad ->
-      Column(Modifier.padding(pad).topDivider().fillMaxSize()) {
+      Column(Modifier.padding(pad).fillMaxSize()) {
+      // Ruta de carpetas en una fila fina
+      Text(
+          listOfNotNull(playlist?.name, folder).joinToString("  ›  "),
+          maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp, color = Color(0xFFA0A0A0),
+          modifier = Modifier.fillMaxWidth().background(Color(0xFF16181E)).padding(horizontal = 12.dp, vertical = 3.dp)
+      )
+      Box(Modifier.fillMaxWidth().height(2.dp).background(Accent))
+      // Buscador en su propia fila, a todo el ancho
+      if (searching) {
+          val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+          LaunchedEffect(Unit) { runCatching { searchFocus.requestFocus() } }
+          TextField(
+              query, { query = it }, singleLine = true,
+              textStyle = LocalTextStyle.current.copy(fontSize = 15.sp),
+              placeholder = { Text(if (folder != null) "Buscar en $folder…" else "Buscar en toda la lista…", fontSize = 15.sp,
+                  maxLines = 1, overflow = TextOverflow.Ellipsis) },
+              leadingIcon = { Icon(Icons.Default.Search, null) },
+              trailingIcon = { IconButton({ searching = false; query = "" }) { Icon(Icons.Default.Close, "Cerrar búsqueda") } },
+              colors = TextFieldDefaults.colors(
+                  focusedContainerColor = Color(0xFF22252D), unfocusedContainerColor = Color(0xFF22252D),
+                  focusedIndicatorColor = Accent
+              ),
+              modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
+          )
+      }
       CastBar()
       Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
