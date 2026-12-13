@@ -17,6 +17,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:banner="@drawable/banner"
             android:supportsPictureInPicture="true"
             android:resizeableActivity="true"
             android:screenOrientation="sensor"
