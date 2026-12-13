@@ -1,1 +1,1 @@
-{"versionCode": 25, "versionName": "0.9", "notes": "Al volver de pantalla completa se mantiene el canal seleccionado y el filtro."}
+{"versionCode": 26, "versionName": "0.91", "notes": "El canal arranca con 3 s de buffer y sigue cargando hasta el configurado."}

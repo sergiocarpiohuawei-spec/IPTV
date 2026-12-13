@@ -43,7 +43,13 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         return ExoPlayer.Builder(ctx, renderers)
             .setLoadControl(
                 DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(maxOf(15000, bufMs * 2), maxOf(30000, bufMs * 4), bufMs, bufMs)
+                    // Arranca (y se recupera tras un corte) con 3 s y sigue cargando hasta el buffer configurado
+                    .setBufferDurationsMs(
+                        maxOf(START_MS, bufMs),            // mínimo que intenta mantener cargado
+                        maxOf(START_MS, bufMs),            // máximo
+                        minOf(START_MS, bufMs),            // para empezar a reproducir
+                        minOf(START_MS, bufMs)             // para seguir tras un corte
+                    )
                     .build()
             )
             .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http).setUserAgent(USER_AGENT)))
@@ -163,5 +169,5 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         return sb.toString()
     }
 
-    companion object { const val MAX_RETRIES = 5; const val PREVIEW_BUFFER = 1 }
+    companion object { const val MAX_RETRIES = 5; const val PREVIEW_BUFFER = 1; const val START_MS = 3000 }
 }
