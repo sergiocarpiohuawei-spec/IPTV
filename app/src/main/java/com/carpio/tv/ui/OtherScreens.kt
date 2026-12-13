@@ -63,7 +63,7 @@ fun SettingsScreen(app: App, back: () -> Unit) {
             Text("Buffer: ${buf.toInt()} segundos", style = MaterialTheme.typography.titleMedium)
             Text("Más buffer = menos cortes, pero tarda más en arrancar el canal.",
                 style = MaterialTheme.typography.bodySmall)
-            Slider(buf, { buf = it; app.prefs.bufferSeconds = it.toInt() }, valueRange = 1f..30f, steps = 28)
+            Slider(buf, { buf = it; app.prefs.bufferSeconds = it.toInt() }, valueRange = 1f..60f, steps = 58)
             Spacer(Modifier.height(24.dp))
             Text("Relación de aspecto por defecto", style = MaterialTheme.typography.titleMedium)
             var asp by remember { mutableIntStateOf(app.prefs.aspectMode) }

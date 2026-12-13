@@ -7,6 +7,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import com.carpio.tv.App
 import com.carpio.tv.MainActivity
+import kotlinx.coroutines.launch
+
+/** Último comando /play recibido (JSON) o "stop"; lo consume la pantalla de receptor. */
+val incoming = mutableStateOf<String?>(null)
 
 sealed class Screen {
     object Lists : Screen()
@@ -20,15 +24,28 @@ sealed class Screen {
 @Composable
 fun AppRoot(act: MainActivity) {
     val app = act.application as App
-    val isTv = remember {
-        (act.getSystemService(android.app.UiModeManager::class.java).currentModeType ==
-            android.content.res.Configuration.UI_MODE_TYPE_TELEVISION) ||
-            act.packageManager.hasSystemFeature("amazon.hardware.fire_tv")
+    val isTv = app.isTv
+    var screen by remember { mutableStateOf<Screen>(Screen.Lists) }
+    if (isTv) {
+        val scope = rememberCoroutineScope()
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        DisposableEffect(Unit) {
+            val srv = com.carpio.tv.data.ReceiverServer(act) { cmd, body ->
+                when (cmd) {
+                    "play" -> { incoming.value = body; screen = Screen.Receiver }
+                    "stop" -> incoming.value = "stop"
+                    "lists" -> scope.launch {
+                        val n = runCatching { com.carpio.tv.data.importLists(app.db, body) }.getOrDefault(0)
+                        android.widget.Toast.makeText(ctx, "Recibidas $n listas nuevas", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            runCatching { srv.start() }
+            onDispose { srv.stop() }
+        }
     }
-    var screen by remember { mutableStateOf<Screen>(if (isTv) Screen.Receiver else Screen.Lists) }
     val go: (Screen) -> Unit = { screen = it }
-    if (screen == Screen.Lists && isTv) BackHandler { screen = Screen.Receiver }
-    else if (screen != Screen.Lists && screen != Screen.Receiver) BackHandler { screen = Screen.Lists }
+    if (screen != Screen.Lists) BackHandler { screen = Screen.Lists }
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         when (val s = screen) {
             Screen.Lists -> ListsScreen(app, go)

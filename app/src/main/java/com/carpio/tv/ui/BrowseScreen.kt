@@ -81,7 +81,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     var casting by remember { mutableStateOf(false) }
     var forceFull by remember { mutableStateOf(false) }
     var forceMini by remember { mutableStateOf(false) }
-    val fullscreen = ctl.current != null && (act.inPip.value || forceFull || (landscape && !forceMini))
+    val fullscreen = ctl.current != null && (app.isTv || act.inPip.value || forceFull || (landscape && !forceMini))
     val expand = { forceMini = false; forceFull = true; act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
     // Volver a la lista con el canal en miniatura
     val shrink = { forceFull = false; forceMini = true; act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
@@ -100,6 +100,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
 
     BackHandler {
         when {
+            ctl.current != null && app.isTv -> ctl.stop()
             ctl.current != null && fullscreen -> shrink()
             searching -> { searching = false; query = "" }
             folder != null -> folder = null
@@ -112,6 +113,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
         CastDialog(ch, onDismiss = { casting = false }, onSent = { casting = false; ctl.stop() })
     }
 
+    if (fullscreen && app.isTv) { TvPlayer(ctl); return }
     if (fullscreen) {
         PlayerBox(onCast = { casting = true }, ctl = ctl, modifier = Modifier.fillMaxSize(), full = !act.inPip.value, onBack = shrink, onBuffer = { app.prefs.bufferSeconds = it; ctl.setBuffer(it) })
         return
@@ -156,7 +158,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                             headlineContent = { Text(f.groupName) },
                             supportingContent = { Text("${f.count} canales") },
                             leadingContent = { Icon(Icons.Default.Folder, null, tint = Accent) },
-                            modifier = Modifier.clickable { folder = f.groupName }
+                            modifier = Modifier.tvFocus().clickable { folder = f.groupName }
                         )
                     }
                 } else {
@@ -169,7 +171,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                             colors = ListItemDefaults.colors(
                                 containerColor = if (sel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
                             ),
-                            modifier = Modifier.clickable { ctl.play(ch, channels) }
+                            modifier = Modifier.tvFocus().clickable { ctl.play(ch, channels) }
                         )
                     }
                 }
@@ -189,7 +191,7 @@ private fun Logo(url: String?) {
     }
 }
 
-private val resizeModes = listOf(
+val resizeModes = listOf(
     AspectRatioFrameLayout.RESIZE_MODE_FIT to "Ajustar",
     AspectRatioFrameLayout.RESIZE_MODE_FILL to "Rellenar",
     AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Zoom"
@@ -304,7 +306,7 @@ private fun BufferControl(ctl: PlayerController, onBuffer: (Int) -> Unit) {
     Slider(
         value = v, onValueChange = { v = it },
         onValueChangeFinished = { onBuffer(v.toInt()) },
-        valueRange = 1f..30f, steps = 28,
+        valueRange = 1f..60f, steps = 58,
         modifier = Modifier.width(140.dp)
     )
 }

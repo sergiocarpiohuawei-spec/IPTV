@@ -15,26 +15,25 @@ import com.carpio.tv.BuildConfig
 import com.carpio.tv.MainActivity
 import com.carpio.tv.data.Channel
 import com.carpio.tv.data.RECEIVER_PORT
-import com.carpio.tv.data.ReceiverServer
 import com.carpio.tv.data.localIp
 
 /** Pantalla del Fire TV: espera a que el móvil le envíe un canal y lo reproduce a pantalla completa. */
 @Composable
 fun ReceiverScreen(act: MainActivity, app: App, openLists: () -> Unit) {
     val ctl = remember { PlayerController(act, app.prefs.bufferSeconds, app.prefs.aspectMode) }
-    DisposableEffect(Unit) {
-        val srv = ReceiverServer(act) { cmd, url, name ->
-            if (cmd == "play" && url != null) ctl.play(Channel(0, 0, "", name ?: "", null, url, 0), emptyList())
-            else ctl.stop()
+    DisposableEffect(Unit) { onDispose { ctl.release() } }
+    val cmd = incoming.value
+    LaunchedEffect(cmd) {
+        if (cmd == null) return@LaunchedEffect
+        if (cmd == "stop") ctl.stop()
+        else runCatching {
+            val j = org.json.JSONObject(cmd)
+            ctl.play(Channel(0, 0, "", j.optString("name"), null, j.getString("url"), 0), emptyList())
         }
-        runCatching { srv.start() }
-        onDispose { srv.stop(); ctl.release() }
+        incoming.value = null
     }
     BackHandler(ctl.current != null) { ctl.stop() }
-    if (ctl.current != null) {
-        PlayerBox(ctl, Modifier.fillMaxSize(), full = true, onBack = { ctl.stop() }, onBuffer = { app.prefs.bufferSeconds = it; ctl.setBuffer(it) })
-        return
-    }
+    if (ctl.current != null) { TvPlayer(ctl); return }
     Column(
         Modifier.fillMaxSize().padding(48.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
@@ -47,6 +46,6 @@ fun ReceiverScreen(act: MainActivity, app: App, openLists: () -> Unit) {
         Text("En el móvil: abre un canal y pulsa el botón Enviar a TV.", color = Color.Gray)
         Text("IP de esta TV: ${localIp(act) ?: "?"}  (puerto $RECEIVER_PORT)", color = Color.Gray)
         Spacer(Modifier.height(32.dp))
-        Button(openLists) { Text("Usar CarpioTV aquí con mis listas") }
+        Button(openLists) { Text("Volver a mis listas") }
     }
 }

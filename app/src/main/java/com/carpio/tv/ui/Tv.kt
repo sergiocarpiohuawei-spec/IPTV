@@ -1,0 +1,140 @@
+package com.carpio.tv.ui
+
+import android.view.KeyEvent as AKey
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.PlayerView
+import com.carpio.tv.data.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+/** Borde rojo en el elemento que tiene el foco del mando. Ponerlo antes de clickable. */
+fun Modifier.tvFocus(): Modifier = composed {
+    var f by remember { mutableStateOf(false) }
+    this.onFocusChanged { f = it.isFocused }
+        .border(if (f) 3.dp else 0.dp, if (f) Accent else Color.Transparent, RoundedCornerShape(8.dp))
+}
+
+/**
+ * Reproductor para la tele, a pantalla completa y con el mando:
+ * arriba/abajo = canal anterior/siguiente, OK = info, izquierda/derecha = relación de aspecto.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun TvPlayer(ctl: PlayerController) {
+    var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
+    var info by remember { mutableIntStateOf(0) } // se incrementa para mostrar la info unos segundos
+    var showInfo by remember { mutableStateOf(true) }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(info, ctl.current) { showInfo = true; delay(4000); showInfo = false }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black)
+            .focusRequester(focus).focusable()
+            .onKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (e.nativeKeyEvent.keyCode) {
+                    AKey.KEYCODE_DPAD_UP, AKey.KEYCODE_CHANNEL_UP -> { ctl.zap(-1); true }
+                    AKey.KEYCODE_DPAD_DOWN, AKey.KEYCODE_CHANNEL_DOWN -> { ctl.zap(1); true }
+                    AKey.KEYCODE_DPAD_LEFT -> { mode = (mode + resizeModes.size - 1) % resizeModes.size; info++; true }
+                    AKey.KEYCODE_DPAD_RIGHT -> { mode = (mode + 1) % resizeModes.size; info++; true }
+                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> { info++; true }
+                    else -> false
+                }
+            }
+    ) {
+        AndroidView(
+            factory = { c -> PlayerView(c).apply { useController = false; keepScreenOn = true; isFocusable = false } },
+            update = {
+                if (it.player !== ctl.player) it.player = ctl.player
+                it.resizeMode = resizeModes[mode].first
+            },
+            modifier = Modifier.fillMaxSize()
+        )
+        if (showInfo) Column(
+            Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0xAA000000)).padding(24.dp)
+        ) {
+            Text(ctl.current?.name ?: "", color = Color.White, fontSize = 28.sp)
+            Text(
+                "▲▼ cambiar canal   ◀▶ aspecto: ${resizeModes[mode].second}   ATRÁS salir",
+                color = Color.LightGray, fontSize = 16.sp
+            )
+        }
+        ctl.status?.let {
+            Text(it, color = Color.White, fontSize = 20.sp,
+                modifier = Modifier.align(Alignment.Center).background(Color(0xAA000000), RoundedCornerShape(8.dp)).padding(16.dp))
+        }
+    }
+}
+
+/** Móvil: busca un CarpioTV en la wifi y le envía todas las listas. */
+@Composable
+fun SendListsDialog(lists: List<Playlist>, onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val targets = remember { mutableStateListOf<CastTarget.Carpio>() }
+    var msg by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var ip by remember { mutableStateOf("") }
+    DisposableEffect(Unit) {
+        val d = CastDiscovery(ctx) { t -> if (t is CastTarget.Carpio && targets.none { it.key == t.key }) targets += t }
+        d.start(); onDispose { d.stop() }
+    }
+    fun send(t: CastTarget.Carpio) {
+        busy = true; msg = null
+        scope.launch {
+            msg = runCatching { sendLists(t, lists) }
+                .fold({ "Enviadas ${lists.size} listas a ${t.name}" }, { "Error: ${it.message}" })
+            busy = false
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("Enviar listas a la TV") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Abre CarpioTV en la tele (misma wifi). Se copian las ${lists.size} listas con sus contraseñas.",
+                    style = MaterialTheme.typography.bodySmall)
+                if (busy) CircularProgressIndicator(Modifier.size(24.dp))
+                else {
+                    if (targets.isEmpty()) Text("Buscando teles con CarpioTV…", color = Color.Gray)
+                    targets.forEach { t ->
+                        ListItem(headlineContent = { Text(t.name) },
+                            leadingContent = { Icon(Icons.Default.Tv, null, tint = Accent) },
+                            modifier = Modifier.clickable { send(t) })
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        OutlinedTextField(ip, { ip = it }, singleLine = true,
+                            placeholder = { Text("IP de la tele") }, modifier = Modifier.weight(1f))
+                        TextButton({ send(CastTarget.Carpio("TV ${ip.trim()}", ip.trim(), RECEIVER_PORT)) },
+                            enabled = ip.isNotBlank()) { Text("Enviar") }
+                    }
+                }
+                msg?.let { Text(it, color = MaterialTheme.colorScheme.secondary) }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Cerrar") } }
+    )
+}

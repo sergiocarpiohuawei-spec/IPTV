@@ -35,7 +35,7 @@ private val castHttp = http.newBuilder().connectTimeout(5, TimeUnit.SECONDS).rea
 // ---------- Receptor (Fire TV) ----------
 
 /** Servidor HTTP mínimo: POST /play {"url","name"}  ·  POST /stop */
-class ReceiverServer(private val ctx: Context, private val onCommand: (String, String?, String?) -> Unit) {
+class ReceiverServer(private val ctx: Context, private val onCommand: (String, String) -> Unit) {
     private var server: ServerSocket? = null
     private var reg: NsdManager.RegistrationListener? = null
     private val main = Handler(Looper.getMainLooper())
@@ -58,11 +58,9 @@ class ReceiverServer(private val ctx: Context, private val onCommand: (String, S
                     val body = CharArray(len).also { var r = 0; while (r < len) { val n = inp.read(it, r, len - r); if (n < 0) break; r += n } }
                     val path = first.split(" ").getOrNull(1) ?: ""
                     when {
-                        path.startsWith("/play") -> {
-                            val j = JSONObject(String(body))
-                            main.post { onCommand("play", j.getString("url"), j.optString("name")) }
-                        }
-                        path.startsWith("/stop") -> main.post { onCommand("stop", null, null) }
+                        path.startsWith("/play") -> String(body).let { b -> main.post { onCommand("play", b) } }
+                        path.startsWith("/lists") -> String(body).let { b -> main.post { onCommand("lists", b) } }
+                        path.startsWith("/stop") -> main.post { onCommand("stop", "") }
                     }
                     s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK".toByteArray())
                 }
@@ -217,4 +215,35 @@ private fun soap(ctrl: String, action: String, args: String, check: Boolean = fa
         .header("SOAPACTION", "\"$ns#$action\"")
         .post(env.toRequestBody("text/xml; charset=\"utf-8\"".toMediaType())).build()
     castHttp.newCall(req).execute().use { if (check && !it.isSuccessful) error("La TV respondió ${it.code} a $action") }
+}
+
+/** Envía todas las listas (con sus credenciales) a un CarpioTV receptor de la misma wifi. */
+suspend fun sendLists(t: CastTarget.Carpio, lists: List<Playlist>) = withContext(Dispatchers.IO) {
+    val arr = org.json.JSONArray()
+    lists.forEach { p ->
+        arr.put(JSONObject().put("name", p.name).put("type", p.type).put("url", p.url).put("server", p.server)
+            .put("username", p.username).put("password", p.password).put("streamFormat", p.streamFormat))
+    }
+    castHttp.newCall(Request.Builder().url("http://${t.host}:${t.port}/lists")
+        .post(arr.toString().toRequestBody("application/json".toMediaType())).build())
+        .execute().use { if (!it.isSuccessful) error("HTTP ${it.code}") }
+}
+
+/** Guarda las listas recibidas, sin duplicar las que ya existen. Devuelve cuántas son nuevas. */
+suspend fun importLists(db: AppDb, json: String): Int {
+    val arr = org.json.JSONArray(json)
+    val existing = db.playlists().allOnce()
+    var n = 0
+    for (i in 0 until arr.length()) {
+        val j = arr.getJSONObject(i)
+        val p = Playlist(
+            name = j.getString("name"), type = j.getString("type"), url = j.optString("url"),
+            server = j.optString("server"), username = j.optString("username"),
+            password = j.optString("password"), streamFormat = j.optString("streamFormat", "ts")
+        )
+        if (existing.none { it.type == p.type && it.url == p.url && it.server == p.server && it.username == p.username }) {
+            db.playlists().insert(p); n++
+        }
+    }
+    return n
 }

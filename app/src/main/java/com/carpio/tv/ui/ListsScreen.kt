@@ -27,6 +27,9 @@ fun fmtDate(ms: Long, withTime: Boolean = true): String =
 fun ListsScreen(app: App, go: (Screen) -> Unit) {
     val lists by app.db.playlists().all().collectAsState(initial = null)
     var toDelete by remember { mutableStateOf<Playlist?>(null) }
+    var sendingLists by remember { mutableStateOf(false) }
+    val l0 = lists
+    if (sendingLists) SendListsDialog(l0 ?: emptyList()) { sendingLists = false }
     val scope = rememberCoroutineScope()
     // Consulta la caducidad de las listas con cuenta (una vez por apertura)
     var checked by remember { mutableStateOf(setOf<Long>()) }
@@ -45,7 +48,11 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
                         Text("  v${com.carpio.tv.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                     }
                 },
-                actions = { IconButton({ go(Screen.Settings) }) { Icon(Icons.Default.Settings, "Ajustes") } }
+                actions = {
+                    if (app.isTv) IconButton({ go(Screen.Receiver) }) { Icon(Icons.Default.CastConnected, "Modo receptor") }
+                    else IconButton({ sendingLists = true }, enabled = !l0.isNullOrEmpty()) { Icon(Icons.Default.Upload, "Enviar listas a la TV") }
+                    IconButton({ go(Screen.Settings) }) { Icon(Icons.Default.Settings, "Ajustes") }
+                }
             )
         },
         floatingActionButton = {
@@ -65,7 +72,7 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
             items(l ?: emptyList(), key = { it.id }) { p ->
                 var menu by remember { mutableStateOf(false) }
                 Card(
-                    Modifier.fillMaxWidth().padding(vertical = 6.dp).clickable { go(Screen.Browse(p.id)) }
+                    Modifier.fillMaxWidth().padding(vertical = 6.dp).tvFocus().clickable { go(Screen.Browse(p.id)) }
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (p.type == "XTREAM") Icons.Default.Dns else Icons.Default.List, null, tint = Accent)

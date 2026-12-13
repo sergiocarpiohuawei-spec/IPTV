@@ -9,4 +9,10 @@ class App : Application() {
     val db by lazy { AppDb.get(this) }
     val repo by lazy { Repo(db) }
     val prefs by lazy { Prefs(this) }
+    /** true en Fire TV / Android TV */
+    val isTv by lazy {
+        getSystemService(android.app.UiModeManager::class.java).currentModeType ==
+            android.content.res.Configuration.UI_MODE_TYPE_TELEVISION ||
+            packageManager.hasSystemFeature("amazon.hardware.fire_tv")
+    }
 }

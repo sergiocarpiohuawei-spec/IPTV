@@ -34,6 +34,7 @@ data class Folder(val groupName: String, val count: Int)
 @Dao
 interface PlaylistDao {
     @Query("SELECT * FROM Playlist ORDER BY name") fun all(): Flow<List<Playlist>>
+    @Query("SELECT * FROM Playlist ORDER BY name") suspend fun allOnce(): List<Playlist>
     @Query("SELECT * FROM Playlist WHERE id=:id") suspend fun get(id: Long): Playlist?
     @Insert suspend fun insert(p: Playlist): Long
     @Update suspend fun update(p: Playlist)
