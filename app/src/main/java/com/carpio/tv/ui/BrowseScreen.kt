@@ -1,5 +1,6 @@
 package com.carpio.tv.ui
 
+import androidx.compose.foundation.horizontalScroll
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
@@ -507,11 +508,13 @@ fun PlayerOptionsDialog(
                 if (asp != null && aspectNames.isNotEmpty()) {
                     HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     Text("Relación de aspecto", style = MaterialTheme.typography.titleMedium)
-                    aspectNames.forEachIndexed { i, n ->
-                        Row(Modifier.fillMaxWidth().tvFocus().clickable { asp = i; onAspect(i) }.padding(vertical = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically) {
-                            RadioButton(asp == i, null, colors = RadioButtonDefaults.colors(selectedColor = Accent))
-                            Text(n, color = Color.White)
+                    // Una sola fila: abajo salta a la siguiente sección, derecha/izquierda cambia de modo
+                    Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        aspectNames.forEachIndexed { i, n ->
+                            TextButton({ asp = i; onAspect(i) },
+                                Modifier.tvFocus().background(if (asp == i) Accent.copy(alpha = 0.25f) else Color.Transparent, RoundedCornerShape(8.dp)),
+                                colors = whiteBtn()) { Text(n) }
                         }
                     }
                 }
@@ -598,25 +601,32 @@ private fun PinnedStrip(
 
 @Composable
 fun RadioSection(ctl: PlayerController) {
-    val prefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.carpio.tv.App).prefs
+    val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.carpio.tv.App
+    val prefs = app.prefs
     val r = ctl.radio
-    var secs by remember { mutableStateOf(fmtSecs(prefs.radioDelayMs)) }
+    var ms by remember { mutableIntStateOf(prefs.radioDelayMs) }
+    var secs by remember { mutableStateOf(fmtSecs(ms)) }
+    fun apply(x: Int) { ms = x; secs = fmtSecs(x); prefs.radioDelayMs = x; r.setDelay(x) }
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Audio de Onda Cero (radio)", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Switch(r.on, { ctl.useRadio(it, com.carpio.tv.data.Prefs.DEFAULT_RADIO, prefs.radioDelayMs) }, Modifier.tvFocus())
     }
-    Text("Desfase de la radio en segundos (positivo = retrasa, negativo = adelanta)", style = MaterialTheme.typography.bodySmall)
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(secs, { secs = it.filter { c -> c.isDigit() || c in "-.," } }, Modifier.width(120.dp).tvFocus(),
-            singleLine = true, label = { Text("Segundos") },
-            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Text))
-        Button({
-            val ms = ((secs.replace(',', '.').toFloatOrNull() ?: 0f) * 1000).toInt()
-            prefs.radioDelayMs = ms; r.setDelay(ms)
-        }, Modifier.tvFocus()) { Text("Aplicar") }
+    Text("Desfase: ${fmtSecs(ms)} s  (positivo = retrasa, negativo = adelanta)", style = MaterialTheme.typography.bodySmall)
+    Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        listOf(-5000 to "−5", -1000 to "−1", -100 to "−0,1", 100 to "+0,1", 1000 to "+1", 5000 to "+5").forEach { (d, t) ->
+            OutlinedButton({ apply(ms + d) }, Modifier.tvFocus(), colors = whiteBtn(),
+                contentPadding = PaddingValues(horizontal = 8.dp)) { Text(t) }
+        }
+        TextButton({ apply(0) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("0") }
     }
-    if (r.on) Text("Desfase actual: ${fmtSecs(r.delayMs)} s", style = MaterialTheme.typography.bodySmall)
+    if (!app.isTv) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(secs, { secs = it.filter { c -> c.isDigit() || c in "-.," } }, Modifier.width(120.dp),
+            singleLine = true, label = { Text("Segundos") })
+        Button({ apply(((secs.replace(',', '.').toFloatOrNull() ?: 0f) * 1000).toInt()) }) { Text("Aplicar") }
+    }
+    if (r.on && r.delayMs != ms) Text("Aplicado: ${fmtSecs(r.delayMs)} s (límite de la emisora)", style = MaterialTheme.typography.bodySmall)
 }
 
-private fun fmtSecs(ms: Int) = if (ms % 1000 == 0) "${ms / 1000}" else "%.1f".format(ms / 1000f)
+private fun fmtSecs(ms: Int) = if (ms % 1000 == 0) "${ms / 1000}" else "%.1f".format(ms / 1000f).replace('.', ',')
