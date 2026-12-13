@@ -22,6 +22,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -55,6 +56,10 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     var folder by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
+    // Estado de las listas fuera de la pantalla completa, para volver al mismo sitio
+    val folderListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val channelListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val playingFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val ctl = remember { PlayerController(act, app.prefs.bufferSeconds, app.prefs.aspectMode) }
     DisposableEffect(Unit) {
         act.stopPlayback = { ctl.stop() }
@@ -178,7 +183,18 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Text(it, color = Accent, modifier = Modifier.padding(12.dp)) }
             val showChannels = folder != null || query.isNotBlank()
-            LazyColumn(Modifier.fillMaxSize()) {
+            // Al volver de pantalla completa: canal en reproducción visible y seleccionado
+            LaunchedEffect(fullscreen, showChannels) {
+                if (!fullscreen && showChannels) {
+                    val idx = channels.indexOfFirst { it.id == ctl.current?.id }
+                    if (idx >= 0) {
+                        channelListState.scrollToItem(idx, -200)
+                        kotlinx.coroutines.delay(100)
+                        runCatching { playingFocus.requestFocus() }
+                    }
+                }
+            }
+            LazyColumn(Modifier.fillMaxSize(), state = if (showChannels) channelListState else folderListState) {
                 if (!showChannels) {
                     if (folders.isEmpty() && !loading) item {
                         Text("No hay canales. Pulsa actualizar.", Modifier.padding(16.dp), color = Color.Gray)
@@ -201,7 +217,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                             colors = ListItemDefaults.colors(
                                 containerColor = if (sel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
                             ),
-                            modifier = Modifier.tvFocus().clickable {
+                            modifier = Modifier.let { if (sel) it.focusRequester(playingFocus) else it }.tvFocus().clickable {
                                 // Tele: 1.er OK = miniatura, 2.º OK sobre el mismo canal = pantalla completa
                                 if (app.isTv && ctl.current?.id == ch.id) tvFull = true else ctl.play(ch, channels)
                             }
