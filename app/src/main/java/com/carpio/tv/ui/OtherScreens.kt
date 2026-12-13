@@ -1,0 +1,71 @@
+package com.carpio.tv.ui
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import com.carpio.tv.App
+import com.carpio.tv.data.AccountInfo
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AccountScreen(app: App, id: Long, back: () -> Unit) {
+    var info by remember { mutableStateOf<AccountInfo?>(null) }
+    var err by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(id) {
+        val p = app.db.playlists().get(id) ?: return@LaunchedEffect
+        runCatching { app.repo.accountInfo(p) }
+            .onSuccess { info = it }.onFailure { err = it.message ?: "Error" }
+    }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Info de la cuenta") },
+            navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") } })
+    }) { pad ->
+        Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val i = info
+            when {
+                err != null -> Text("No se pudo obtener la información: $err")
+                i == null -> CircularProgressIndicator()
+                else -> {
+                    Row2("Estado", i.status)
+                    Row2("Caducidad", if (i.expDate > 0) fmtDate(i.expDate * 1000, false) else "Sin caducidad")
+                    Row2("Conexiones máximas", i.maxConnections)
+                    Row2("Conexiones activas", i.activeConnections)
+                    if (i.created > 0) Row2("Creada", fmtDate(i.created * 1000, false))
+                    Row2("Prueba", if (i.isTrial) "Sí" else "No")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Row2(k: String, v: String) {
+    Row(Modifier.fillMaxWidth()) {
+        Text(k, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Text(v, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsScreen(app: App, back: () -> Unit) {
+    var buf by remember { mutableFloatStateOf(app.prefs.bufferSeconds.toFloat()) }
+    Scaffold(topBar = {
+        TopAppBar(title = { Text("Ajustes") },
+            navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") } })
+    }) { pad ->
+        Column(Modifier.padding(pad).padding(16.dp)) {
+            Text("Buffer: ${buf.toInt()} segundos", style = MaterialTheme.typography.titleMedium)
+            Text("Más buffer = menos cortes, pero tarda más en arrancar el canal.",
+                style = MaterialTheme.typography.bodySmall)
+            Slider(buf, { buf = it; app.prefs.bufferSeconds = it.toInt() }, valueRange = 1f..30f, steps = 28)
+            Spacer(Modifier.height(16.dp))
+            Text("El formato de emisión (MPEG-TS / HLS) se elige en cada lista Xtream.",
+                style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
