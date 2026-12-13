@@ -70,7 +70,7 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
                 Text("Añade tu primera lista M3U o cuenta Xtream", color = Color.Gray)
             }
         }
-        LazyColumn(Modifier.padding(pad), contentPadding = PaddingValues(12.dp)) {
+        LazyColumn(Modifier.padding(pad).topDivider().fillMaxSize(), contentPadding = PaddingValues(12.dp)) {
             items(l ?: emptyList(), key = { it.id }) { p ->
                 var menu by remember { mutableStateOf(false) }
                 Card(

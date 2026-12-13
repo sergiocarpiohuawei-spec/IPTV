@@ -154,7 +154,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             }
         )
     }) { pad ->
-      Row(Modifier.padding(pad).fillMaxSize()) {
+      Row(Modifier.padding(pad).topDivider().fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (ctl.current != null && !app.isTv) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = expand)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())

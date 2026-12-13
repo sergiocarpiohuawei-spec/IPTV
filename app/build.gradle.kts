@@ -11,8 +11,8 @@ android {
         applicationId = "com.carpio.tv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.64"
+        versionCode = 12
+        versionName = "0.65"
     }
     buildTypes {
         release {

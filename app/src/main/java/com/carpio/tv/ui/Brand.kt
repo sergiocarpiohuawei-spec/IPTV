@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -25,4 +26,10 @@ fun AppBrand(showName: Boolean = true) {
             Text("TV", fontWeight = FontWeight.Bold, color = Accent)
         }
     }
+}
+
+/** Línea divisoria en el borde superior (separa la barra de la app del contenido). */
+fun Modifier.topDivider(): Modifier = this.drawBehind {
+    drawLine(Color(0xFF3A3D46), androidx.compose.ui.geometry.Offset(0f, 0f),
+        androidx.compose.ui.geometry.Offset(size.width, 0f), strokeWidth = 2.dp.toPx())
 }
