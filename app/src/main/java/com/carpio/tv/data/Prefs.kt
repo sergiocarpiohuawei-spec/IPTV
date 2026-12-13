@@ -8,4 +8,8 @@ class Prefs(c: Context) {
     var bufferSeconds: Int
         get() = sp.getInt("buffer", 3)
         set(v) = sp.edit().putInt("buffer", v).apply()
+    /** 0 = Ajustar, 1 = Rellenar, 2 = Zoom */
+    var aspectMode: Int
+        get() = sp.getInt("aspect", 0)
+        set(v) = sp.edit().putInt("aspect", v).apply()
 }

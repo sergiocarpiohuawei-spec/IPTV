@@ -53,7 +53,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     var folder by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
-    val ctl = remember { PlayerController(act, app.prefs.bufferSeconds) }
+    val ctl = remember { PlayerController(act, app.prefs.bufferSeconds, app.prefs.aspectMode) }
     DisposableEffect(Unit) { onDispose { act.playing = false; ctl.release() } }
     act.playing = ctl.current != null
 
@@ -193,7 +193,7 @@ private val resizeModes = listOf(
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerBox(ctl: PlayerController, modifier: Modifier, full: Boolean, onExpand: () -> Unit = {}) {
-    var mode by remember { mutableIntStateOf(0) }
+    var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
     var view by remember { mutableStateOf<PlayerView?>(null) }
     var controls by remember { mutableStateOf(false) }
     Box(modifier.background(Color.Black)) {

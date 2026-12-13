@@ -19,7 +19,7 @@ import com.carpio.tv.data.http
 
 /** Envuelve ExoPlayer: canal actual, zapping dentro de la carpeta y reconexión automática. */
 @OptIn(UnstableApi::class)
-class PlayerController(ctx: Context, bufferSeconds: Int) {
+class PlayerController(ctx: Context, bufferSeconds: Int, val defaultAspect: Int = 0) {
     private val bufMs = bufferSeconds * 1000
     val player: ExoPlayer = ExoPlayer.Builder(ctx)
         .setLoadControl(

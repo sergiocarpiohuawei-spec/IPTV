@@ -1,5 +1,6 @@
 package com.carpio.tv.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -63,6 +64,16 @@ fun SettingsScreen(app: App, back: () -> Unit) {
             Text("Más buffer = menos cortes, pero tarda más en arrancar el canal.",
                 style = MaterialTheme.typography.bodySmall)
             Slider(buf, { buf = it; app.prefs.bufferSeconds = it.toInt() }, valueRange = 1f..30f, steps = 28)
+            Spacer(Modifier.height(24.dp))
+            Text("Relación de aspecto por defecto", style = MaterialTheme.typography.titleMedium)
+            var asp by remember { mutableIntStateOf(app.prefs.aspectMode) }
+            listOf("Ajustar", "Rellenar", "Zoom").forEachIndexed { i, label ->
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth().clickable { asp = i; app.prefs.aspectMode = i }) {
+                    RadioButton(asp == i, { asp = i; app.prefs.aspectMode = i })
+                    Text(label)
+                }
+            }
             Spacer(Modifier.height(16.dp))
             Text("El formato de emisión (MPEG-TS / HLS) se elige en cada lista Xtream.",
                 style = MaterialTheme.typography.bodySmall)
