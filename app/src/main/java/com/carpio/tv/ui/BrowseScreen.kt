@@ -81,7 +81,10 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     var casting by remember { mutableStateOf(false) }
     var forceFull by remember { mutableStateOf(false) }
     var forceMini by remember { mutableStateOf(false) }
-    val fullscreen = ctl.current != null && (app.isTv || act.inPip.value || forceFull || (landscape && !forceMini))
+    var tvFull by remember { mutableStateOf(false) }
+    LaunchedEffect(ctl.current == null) { if (ctl.current == null) tvFull = false }
+    val fullscreen = ctl.current != null && (act.inPip.value ||
+        if (app.isTv) tvFull else (forceFull || (landscape && !forceMini)))
     val expand = { forceMini = false; forceFull = true; act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
     // Volver a la lista con el canal en miniatura
     val shrink = { forceFull = false; forceMini = true; act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
@@ -100,7 +103,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
 
     BackHandler {
         when {
-            ctl.current != null && app.isTv -> ctl.stop()
+            app.isTv && fullscreen -> tvFull = false
             ctl.current != null && fullscreen -> shrink()
             searching -> { searching = false; query = "" }
             folder != null -> folder = null
@@ -151,8 +154,9 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             }
         )
     }) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize()) {
-            if (ctl.current != null) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = expand)
+      Row(Modifier.padding(pad).fillMaxSize()) {
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            if (ctl.current != null && !app.isTv) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = expand)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Text(it, color = Accent, modifier = Modifier.padding(12.dp)) }
             val showChannels = folder != null || query.isNotBlank()
@@ -179,12 +183,23 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                             colors = ListItemDefaults.colors(
                                 containerColor = if (sel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
                             ),
-                            modifier = Modifier.tvFocus().clickable { ctl.play(ch, channels) }
+                            modifier = Modifier.tvFocus().clickable {
+                                // Tele: 1.er OK = miniatura, 2.º OK sobre el mismo canal = pantalla completa
+                                if (app.isTv && ctl.current?.id == ch.id) tvFull = true else ctl.play(ch, channels)
+                            }
                         )
                     }
                 }
             }
         }
+        // Tele: miniatura a la derecha de la lista
+        if (ctl.current != null && app.isTv) Column(Modifier.weight(0.8f).padding(12.dp)) {
+            PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false)
+            Text(ctl.current?.name ?: "", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+            Text("Pulsa OK otra vez sobre el canal para verlo a pantalla completa", color = Color.Gray,
+                style = MaterialTheme.typography.bodySmall)
+        }
+      }
     }
 }
 
