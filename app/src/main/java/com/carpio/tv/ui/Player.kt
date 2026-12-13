@@ -28,6 +28,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     var current by mutableStateOf<Channel?>(null); private set
     var status by mutableStateOf<String?>(null); private set
     var muted by mutableStateOf(false); private set
+    val radio = RadioAudio(ctx)
     private var list: List<Channel> = emptyList()
     private var retries = 0
     private val handler = Handler(Looper.getMainLooper())
@@ -66,7 +67,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
             )
             .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http).setUserAgent(USER_AGENT)))
             .build().also { p ->
-                p.volume = if (muted) 0f else 1f
+                p.volume = if (muted || radio.on) 0f else 1f
                 p.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_READY) { retries = 0; status = null }
@@ -174,9 +175,14 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
 
     /** En pausa el reproductor sigue descargando: el buffer crece mientras dure la pausa. */
     var paused by mutableStateOf(false); private set
-    fun togglePause() { paused = !paused; player.playWhenReady = !paused }
+    fun togglePause() { paused = !paused; player.playWhenReady = !paused; radio.setPaused(paused) }
 
-    fun toggleMute() { muted = !muted; player.volume = if (muted) 0f else 1f }
+    fun toggleMute() { muted = !muted; player.volume = if (muted || radio.on) 0f else 1f; if (radio.on) radio.setPaused(muted) }
+    /** Activa la radio como audio (silencia el canal) o vuelve al audio del canal. */
+    fun useRadio(on: Boolean, url: String, delay: Int) {
+        if (on) { radio.url = url; radio.start(delay) } else radio.stop()
+        player.volume = if (muted || radio.on) 0f else 1f
+    }
 
     fun stop() {
         handler.removeCallbacksAndMessages(null)
@@ -185,10 +191,10 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         status = null
     }
 
-    fun release() { handler.removeCallbacksAndMessages(null); player.release() }
+    fun release() { radio.stop(); handler.removeCallbacksAndMessages(null); player.release() }
 
     /** Silencia/activa el audio sin tocar el botón de silencio (multipantalla). */
-    fun setAudible(on: Boolean) { player.volume = if (on && !muted) 1f else 0f }
+    fun setAudible(on: Boolean) { player.volume = if (on && !muted && !radio.on) 1f else 0f }
 
     /** Pista de audio disponible en el canal actual. */
     data class AudioTrack(val group: androidx.media3.common.TrackGroup, val index: Int, val label: String, val selected: Boolean)

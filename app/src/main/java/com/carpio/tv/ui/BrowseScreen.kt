@@ -516,6 +516,7 @@ fun PlayerOptionsDialog(
                     }
                 }
                 AudioTrackSection(ctl)
+                RadioSection(ctl)
                 HorizontalDivider(Modifier.padding(vertical = 4.dp))
                 Text("Sincronía de audio: ${ctl.audioOffsetMs} ms", style = MaterialTheme.typography.titleMedium)
                 Text("Si el sonido va adelantado, súmale; si va retrasado, réstale.", style = MaterialTheme.typography.bodySmall)
@@ -600,5 +601,30 @@ private fun PinnedStrip(
             items(pinned, key = { it.id }) { Tile(it) }
         }
         if (horizontal) HorizontalDivider()
+    }
+}
+
+@Composable
+fun RadioSection(ctl: PlayerController) {
+    val prefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.carpio.tv.App).prefs
+    var url by remember { mutableStateOf(prefs.radioUrl) }
+    val r = ctl.radio
+    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("Audio de Onda Cero (radio)", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+        Switch(r.on, { prefs.radioUrl = url; ctl.useRadio(it, url, prefs.radioDelayMs) }, Modifier.tvFocus())
+    }
+    if (r.on) {
+        Text("Retraso de la radio: %.1f s".format(r.delayMs / 1000f))
+        Text("La TV suele ir por detrás de la radio: añade retraso hasta que cuadre.", style = MaterialTheme.typography.bodySmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(-5000 to "−5s", -500 to "−0,5", 500 to "+0,5", 5000 to "+5s").forEach { (d, t) ->
+                OutlinedButton({ r.shift(d); }, Modifier.tvFocus(),
+                    colors = whiteBtn(), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(t) }
+            }
+        }
+        LaunchedEffect(r.delayMs) { prefs.radioDelayMs = r.delayMs }
+    } else {
+        OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Dirección de la emisora") }, singleLine = true)
     }
 }
