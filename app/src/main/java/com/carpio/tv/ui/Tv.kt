@@ -1,6 +1,7 @@
 package com.carpio.tv.ui
 
 import android.view.KeyEvent as AKey
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -10,6 +11,10 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.LiveTv
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tv
@@ -51,30 +56,46 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
     var opts by remember { mutableStateOf(false) }
     var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
     var aspectMsg by remember { mutableIntStateOf(0) }
-    var sel by remember { mutableIntStateOf(1) } // 0 = pausa, 1 = engranaje
+    // Botones: 0 lista, 1 anterior, 2 −10 s, 3 pausa, 4 directo, 5 opciones
+    var sel by remember { mutableIntStateOf(3) }
+    var panel by remember { mutableStateOf(false) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(toast) { if (toast != null) { delay(2500); toast = null } }
+    fun act(i: Int) {
+        when (i) {
+            0 -> panel = true
+            1 -> ctl.playPrevious()
+            2 -> if (!ctl.rewind()) toast = "Retroceder no disponible en este canal (TS). Usa HLS en la lista Xtream."
+            3 -> ctl.togglePause()
+            4 -> ctl.goLive()
+            5 -> opts = true
+        }
+    }
     var showAspect by remember { mutableStateOf(false) }
     LaunchedEffect(aspectMsg) { if (aspectMsg > 0) { showAspect = true; delay(1500); showAspect = false } }
     if (opts) PlayerOptionsDialog(ctl, onBuffer, mode, tvModes.map { it.first }, { mode = it; aspectMsg++ }) { opts = false }
     var info by remember { mutableIntStateOf(0) } // se incrementa para mostrar la info unos segundos
     var showInfo by remember { mutableStateOf(true) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(opts) { if (!opts) runCatching { focus.requestFocus() } }
+    LaunchedEffect(opts, panel) { if (!opts && !panel) runCatching { focus.requestFocus() } }
     LaunchedEffect(info, ctl.current, opts) { showInfo = true; delay(6000); if (!opts) showInfo = false }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             .focusRequester(focus).focusable()
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (panel) return@onKeyEvent false
                 val wasHidden = !showInfo
                 info++ // cualquier tecla muestra la barra con el engranaje
                 when (e.nativeKeyEvent.keyCode) {
                     AKey.KEYCODE_DPAD_UP, AKey.KEYCODE_CHANNEL_UP -> { ctl.zap(-1); true }
                     AKey.KEYCODE_DPAD_DOWN, AKey.KEYCODE_CHANNEL_DOWN -> { ctl.zap(1); true }
-                    AKey.KEYCODE_DPAD_LEFT -> { sel = 0; true }
-                    AKey.KEYCODE_DPAD_RIGHT -> { sel = 1; true }
-                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> {
-                        if (!wasHidden) { if (sel == 0) ctl.togglePause() else opts = true }; true
-                    }
+                    AKey.KEYCODE_DPAD_LEFT -> { if (!wasHidden) sel = (sel - 1).coerceAtLeast(0); true }
+                    AKey.KEYCODE_DPAD_RIGHT -> { if (!wasHidden) sel = (sel + 1).coerceAtMost(5); true }
+                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> { if (!wasHidden) act(sel); true }
+                    AKey.KEYCODE_MEDIA_REWIND -> { act(2); true }
+                    AKey.KEYCODE_MEDIA_FAST_FORWARD -> { act(4); true }
+                    AKey.KEYCODE_LAST_CHANNEL -> { act(1); true }
                     AKey.KEYCODE_MEDIA_PLAY_PAUSE, AKey.KEYCODE_MEDIA_PAUSE, AKey.KEYCODE_MEDIA_PLAY -> { ctl.togglePause(); true }
                     AKey.KEYCODE_MENU -> { opts = true; true }
                     else -> false
@@ -101,7 +122,7 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
         ) {
             Text(ctl.current?.name ?: "", color = Color.White, fontSize = 28.sp)
             Text(
-                "▲▼ cambiar canal   ◀▶ elegir ⏸ / ⚙   ATRÁS salir",
+                "▲▼ cambiar canal   ◀▶ elegir botón   OK pulsar   ATRÁS salir",
                 color = Color.LightGray, fontSize = 16.sp
             )
             var t by remember { mutableStateOf(ctl.techInfo()) }
@@ -113,8 +134,9 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
             horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             listOf(
+                Icons.Default.List, Icons.Default.SwapHoriz, Icons.Default.Replay10,
                 if (ctl.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                Icons.Default.Settings
+                Icons.Default.LiveTv, Icons.Default.Settings
             ).forEachIndexed { i, ic ->
                 Box(
                     Modifier.background(Color(0xCC1C1F27), RoundedCornerShape(40.dp))
@@ -124,6 +146,13 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
             }
         }
         if (ctl.paused) PausedBadge(ctl, Modifier.align(Alignment.Center))
+        if (panel) {
+            BackHandler { panel = false }
+            ChannelPanel(ctl, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(380.dp),
+                onPick = { ctl.play(it, ctl.channels); panel = false }, onClose = { panel = false })
+        }
+        toast?.let { Text(it, color = Color.White, fontSize = 20.sp, modifier = Modifier.align(Alignment.TopCenter).padding(top = 120.dp)
+            .background(Color(0xCC1C1F27), RoundedCornerShape(8.dp)).padding(16.dp)) }
         ctl.status?.let {
             Text(it, color = Color.White, fontSize = 20.sp,
                 modifier = Modifier.align(Alignment.Center).background(Color(0xAA000000), RoundedCornerShape(8.dp)).padding(16.dp))

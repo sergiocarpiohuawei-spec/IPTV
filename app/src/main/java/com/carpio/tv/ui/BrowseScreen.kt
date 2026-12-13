@@ -323,6 +323,9 @@ fun PlayerBox(
     var tech by remember { mutableStateOf(false) }
     var opts by remember { mutableStateOf(false) }
     if (opts) PlayerOptionsDialog(ctl, onBuffer) { opts = false }
+    var panel by remember { mutableStateOf(false) }
+    var toast by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(toast) { if (toast != null) { kotlinx.coroutines.delay(2500); toast = null } }
     var controls by remember { mutableStateOf(false) }
     var touch by remember { mutableIntStateOf(0) }
     // Los controles se ocultan solos a los 4 s (salvo en pausa)
@@ -394,6 +397,26 @@ fun PlayerBox(
             }
         }
         if (full && ctl.paused) PausedBadge(ctl, Modifier.align(Alignment.Center))
+        if (full && controls) {
+            val c = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC1C1F27), contentColor = Color.White)
+            // Izquierda: lista de canales y canal anterior
+            Column(Modifier.align(Alignment.CenterStart).padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                FilledIconButton({ panel = true; touch++ }, Modifier.size(56.dp), colors = c) { Icon(Icons.Default.List, "Canales") }
+                FilledIconButton({ ctl.playPrevious(); touch++ }, Modifier.size(56.dp), colors = c, enabled = ctl.hasPrevious) {
+                    Icon(Icons.Default.SwapHoriz, "Canal anterior")
+                }
+            }
+            // Abajo: retroceder 10 s y volver al directo
+            Row(Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                FilledIconButton({ if (!ctl.rewind()) toast = "Retroceder no disponible en este canal (formato TS). Usa HLS en la lista Xtream."; touch++ },
+                    Modifier.size(56.dp), colors = c) { Icon(Icons.Default.Replay10, "Retroceder 10 s") }
+                FilledIconButton({ ctl.goLive(); touch++ }, Modifier.size(56.dp), colors = c) { Icon(Icons.Default.LiveTv, "Ir al directo") }
+            }
+        }
+        if (full && panel) ChannelPanel(ctl, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(300.dp),
+            onPick = { ctl.play(it, ctl.channels); panel = false }, onClose = { panel = false })
+        toast?.let { Text(it, color = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp)
+            .background(Color(0xCC1C1F27), RoundedCornerShape(8.dp)).padding(12.dp)) }
         if (full && tech) TechInfoBox(ctl, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 72.dp))
         ctl.status?.let {
             Text(
@@ -493,6 +516,14 @@ fun PlayerOptionsDialog(
                     }
                 }
                 AudioTrackSection(ctl)
+                HorizontalDivider(Modifier.padding(vertical = 4.dp))
+                Text("Sincronía de audio: ${ctl.audioOffsetMs} ms", style = MaterialTheme.typography.titleMedium)
+                Text("Si el sonido va adelantado, súmale; si va retrasado, réstale.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ ctl.setAudioOffset(ctl.audioOffsetMs - 50) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("−50 ms") }
+                    OutlinedButton({ ctl.setAudioOffset(ctl.audioOffsetMs + 50) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("+50 ms") }
+                    TextButton({ ctl.setAudioOffset(0) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("0") }
+                }
             }
         },
         confirmButton = {

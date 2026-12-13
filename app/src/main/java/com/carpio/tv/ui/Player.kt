@@ -31,13 +31,25 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     private var list: List<Channel> = emptyList()
     private var retries = 0
     private val handler = Handler(Looper.getMainLooper())
+    /** Sincronía de audio (ms): positivo = audio más tarde, negativo = audio antes. */
+    var audioOffsetMs by mutableIntStateOf(0); private set
+    private var delay: AudioDelayProcessor? = null
+    /** Canal anterior (para volver con un botón). */
+    private var prev: Pair<Channel, List<Channel>>? = null
     // Se crea al final: build() usa los campos de arriba
     var player: ExoPlayer by mutableStateOf(build()); private set
 
     private fun build(): ExoPlayer {
         val bufMs = effectiveBuffer * 1000
         // FFmpeg como decodificador de audio de respaldo: AC3, E-AC3, MP2, DTS… que muchos móviles no traen
-        val renderers = DefaultRenderersFactory(ctx)
+        delay = AudioDelayProcessor().also { if (audioOffsetMs != 0) it.shift(audioOffsetMs) }
+        val proc = delay!!
+        val renderers = object : DefaultRenderersFactory(ctx) {
+            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
+                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(proc))
+                    .build()
+        }
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         return ExoPlayer.Builder(ctx, renderers)
@@ -117,7 +129,29 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         player.play()
     }
 
+    /** Canales de la carpeta en reproducción (para el panel sobre el vídeo). */
+    val channels: List<Channel> get() = list
+    val hasPrevious get() = prev != null
+
+    fun playPrevious() { prev?.let { (c, l) -> play(c, l) } }
+
+    /** Retrocede 10 s si el canal lo permite (HLS). Devuelve false si no se puede. */
+    fun rewind(ms: Long = 10_000): Boolean {
+        if (!player.isCurrentMediaItemSeekable) return false
+        player.seekTo((player.currentPosition - ms).coerceAtLeast(0)); return true
+    }
+
+    /** Vuelve al directo. */
+    fun goLive() { if (player.isCurrentMediaItemSeekable) player.seekToDefaultPosition() }
+
+    fun setAudioOffset(ms: Int) {
+        val d = ms - audioOffsetMs
+        audioOffsetMs = ms
+        delay?.shift(d)
+    }
+
     fun play(ch: Channel, siblings: List<Channel>) {
+        current?.let { if (it.id != ch.id || it.url != ch.url) prev = it to list }
         backups.clear(); backupTry = 0
         list = siblings
         current = ch
