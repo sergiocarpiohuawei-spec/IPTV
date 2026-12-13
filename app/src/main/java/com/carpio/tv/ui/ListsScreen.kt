@@ -39,7 +39,12 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("CarpioTV", fontWeight = FontWeight.Bold, color = Accent) },
+                title = {
+                    Row(verticalAlignment = Alignment.Bottom) {
+                        Text("CarpioTV", fontWeight = FontWeight.Bold, color = Accent)
+                        Text("  v${com.carpio.tv.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                    }
+                },
                 actions = { IconButton({ go(Screen.Settings) }) { Icon(Icons.Default.Settings, "Ajustes") } }
             )
         },

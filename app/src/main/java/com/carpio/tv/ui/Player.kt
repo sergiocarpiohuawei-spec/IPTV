@@ -22,13 +22,14 @@ import com.carpio.tv.data.http
 @OptIn(UnstableApi::class)
 class PlayerController(private val ctx: Context, bufferSeconds: Int, val defaultAspect: Int = 0) {
     var bufferSeconds by mutableIntStateOf(bufferSeconds); private set
-    var player: ExoPlayer by mutableStateOf(build()); private set
     var current by mutableStateOf<Channel?>(null); private set
     var status by mutableStateOf<String?>(null); private set
     var muted by mutableStateOf(false); private set
     private var list: List<Channel> = emptyList()
     private var retries = 0
     private val handler = Handler(Looper.getMainLooper())
+    // Se crea al final: build() usa los campos de arriba
+    var player: ExoPlayer by mutableStateOf(build()); private set
 
     private fun build(): ExoPlayer {
         val bufMs = bufferSeconds * 1000
