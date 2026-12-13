@@ -1,5 +1,6 @@
 package com.carpio.tv.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -32,7 +33,7 @@ fun CastDialog(channel: Channel, onDismiss: () -> Unit, onSent: () -> Unit) {
         sending = t.name; error = null
         scope.launch {
             runCatching { castTo(t, channel.url, channel.name) }
-                .onSuccess { onSent() }
+                .onSuccess { activeCast.value = t; onSent() }
                 .onFailure { error = "No se pudo enviar a ${t.name}: ${it.message}"; sending = null }
         }
     }
@@ -74,4 +75,22 @@ fun CastDialog(channel: Channel, onDismiss: () -> Unit, onSent: () -> Unit) {
         },
         confirmButton = { TextButton(onDismiss) { Text("Cerrar") } }
     )
+}
+
+/** Franja "En TV: …" con botón Desconectar mientras hay algo enviado a una TV. */
+@Composable
+fun CastBar() {
+    val t = activeCast.value ?: return
+    val scope = rememberCoroutineScope()
+    Row(
+        Modifier.fillMaxWidth().background(Color(0xFF3A1416)).padding(horizontal = 12.dp, vertical = 4.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+    ) {
+        Icon(Icons.Default.Cast, null, tint = Accent)
+        Text("  En TV: ${t.name}", Modifier.weight(1f), maxLines = 1)
+        TextButton({
+            activeCast.value = null
+            scope.launch { runCatching { castStop(t) } }
+        }, Modifier.tvFocus()) { Text("Desconectar") }
+    }
 }

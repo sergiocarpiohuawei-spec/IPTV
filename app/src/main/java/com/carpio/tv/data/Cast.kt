@@ -176,6 +176,18 @@ class CastDiscovery(private val ctx: Context, private val onFound: (CastTarget) 
 
 // ---------- Envío ----------
 
+/** Destino al que se ha enviado lo que se está viendo (para poder desconectar). */
+val activeCast = androidx.compose.runtime.mutableStateOf<CastTarget?>(null)
+
+/** Para la reproducción en la TV. */
+suspend fun castStop(t: CastTarget) = withContext(Dispatchers.IO) {
+    when (t) {
+        is CastTarget.Carpio -> castHttp.newCall(Request.Builder().url("http://${t.host}:${t.port}/stop")
+            .post(ByteArray(0).toRequestBody(null)).build()).execute().close()
+        is CastTarget.Dlna -> soap(t.controlUrl, "Stop", "")
+    }
+}
+
 suspend fun castTo(t: CastTarget, url: String, name: String) = withContext(Dispatchers.IO) {
     when (t) {
         is CastTarget.Carpio -> {

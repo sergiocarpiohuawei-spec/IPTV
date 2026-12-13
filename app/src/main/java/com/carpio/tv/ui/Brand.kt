@@ -30,6 +30,6 @@ fun AppBrand(showName: Boolean = true) {
 
 /** Línea divisoria en el borde superior (separa la barra de la app del contenido). */
 fun Modifier.topDivider(): Modifier = this.drawBehind {
-    drawLine(Color(0xFF3A3D46), androidx.compose.ui.geometry.Offset(0f, 0f),
-        androidx.compose.ui.geometry.Offset(size.width, 0f), strokeWidth = 2.dp.toPx())
+    drawLine(Accent, androidx.compose.ui.geometry.Offset(0f, 0f),
+        androidx.compose.ui.geometry.Offset(size.width, 0f), strokeWidth = 3.dp.toPx())
 }

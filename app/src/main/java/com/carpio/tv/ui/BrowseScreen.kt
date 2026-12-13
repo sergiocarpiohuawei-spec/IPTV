@@ -54,7 +54,10 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var searching by remember { mutableStateOf(false) }
     val ctl = remember { PlayerController(act, app.prefs.bufferSeconds, app.prefs.aspectMode) }
-    DisposableEffect(Unit) { onDispose { act.playing = false; ctl.release() } }
+    DisposableEffect(Unit) {
+        act.stopPlayback = { ctl.stop() }
+        onDispose { act.playing = false; act.stopPlayback = null; ctl.release() }
+    }
     act.playing = ctl.current != null
 
     fun refresh() = scope.launch {
@@ -154,7 +157,9 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             }
         )
     }) { pad ->
-      Row(Modifier.padding(pad).topDivider().fillMaxSize()) {
+      Column(Modifier.padding(pad).topDivider().fillMaxSize()) {
+      CastBar()
+      Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (ctl.current != null && !app.isTv) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = expand)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -199,6 +204,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             Text("Pulsa OK otra vez sobre el canal para verlo a pantalla completa", color = Color.Gray,
                 style = MaterialTheme.typography.bodySmall)
         }
+      }
       }
     }
 }

@@ -12,7 +12,7 @@ fun CarpioTheme(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Accent, secondary = Color(0xFFFF7043),
-            background = Color(0xFF0E0F13), surface = Color(0xFF16181E),
+            background = Color(0xFF0E0F13), surface = Color(0xFF1C1F27),
             surfaceVariant = Color(0xFF22252D)
         ),
         content = content

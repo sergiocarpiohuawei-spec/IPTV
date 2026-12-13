@@ -2,6 +2,7 @@ package com.carpio.tv
 
 import android.app.PictureInPictureParams
 import android.content.res.Configuration
+import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import androidx.activity.ComponentActivity
@@ -13,7 +14,19 @@ import com.carpio.tv.ui.CarpioTheme
 class MainActivity : ComponentActivity() {
     /** true mientras hay un canal reproduciéndose (para entrar en PiP al salir). */
     var playing = false
+        set(v) {
+            if (field == v) return
+            field = v
+            // Android 12+: entra en PiP solo al salir (gesto inicio, botón inicio, recientes)
+            if (Build.VERSION.SDK_INT >= 31) runCatching { setPictureInPictureParams(pipParams()) }
+        }
     val inPip = mutableStateOf(false)
+    /** Lo pone la pantalla de canales: para la reproducción. */
+    var stopPlayback: (() -> Unit)? = null
+
+    private fun pipParams() = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).apply {
+        if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(playing)
+    }.build()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -22,13 +35,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
-        if (playing) enterPictureInPictureMode(
-            PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).build()
-        )
+        if (playing && Build.VERSION.SDK_INT < 31) runCatching { enterPictureInPictureMode(pipParams()) }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip.value = isInPictureInPictureMode
+    }
+
+    /** Si la app queda en segundo plano sin ventana flotante (o se cierra la flotante), se para el canal. */
+    override fun onStop() {
+        super.onStop()
+        val app = application as App
+        if (!isInPictureInPictureMode && !app.isTv) stopPlayback?.invoke()
     }
 }
