@@ -268,21 +268,21 @@ fun PlayerBox(
     var opts by remember { mutableStateOf(false) }
     if (opts) PlayerOptionsDialog(ctl, onBuffer) { opts = false }
     var controls by remember { mutableStateOf(false) }
+    var touch by remember { mutableIntStateOf(0) }
+    // Los controles se ocultan solos a los 4 s (salvo en pausa)
+    LaunchedEffect(touch, controls, ctl.paused) { if (controls && !ctl.paused) { kotlinx.coroutines.delay(4000); controls = false } }
     Box(modifier.background(Color.Black)) {
         AndroidView(
             factory = { c ->
                 PlayerView(c).apply {
                     keepScreenOn = true
                     setShowNextButton(false); setShowPreviousButton(false)
-                    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
-                        controls = v == android.view.View.VISIBLE
-                    })
                     view = this
                 }
             },
             update = {
                 if (it.player !== ctl.player) it.player = ctl.player
-                it.useController = full
+                it.useController = false
                 it.resizeMode = if (full) resizeModes[mode].first else AspectRatioFrameLayout.RESIZE_MODE_FIT
             },
             modifier = Modifier.fillMaxSize()
@@ -300,7 +300,7 @@ fun PlayerBox(
                 .pointerInput(full) {
                     detectTapGestures {
                         if (!full) onExpand()
-                        else view?.let { v -> if (v.isControllerFullyVisible) v.hideController() else v.showController() }
+                        else { controls = !controls; touch++ }
                     }
                 }
         )
