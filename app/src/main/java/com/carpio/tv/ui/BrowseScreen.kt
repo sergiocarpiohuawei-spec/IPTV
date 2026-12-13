@@ -517,14 +517,6 @@ fun PlayerOptionsDialog(
                 }
                 AudioTrackSection(ctl)
                 RadioSection(ctl)
-                HorizontalDivider(Modifier.padding(vertical = 4.dp))
-                Text("Sincronía de audio: ${ctl.audioOffsetMs} ms", style = MaterialTheme.typography.titleMedium)
-                Text("Si el sonido va adelantado, súmale; si va retrasado, réstale.", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ ctl.setAudioOffset(ctl.audioOffsetMs - 50) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("−50 ms") }
-                    OutlinedButton({ ctl.setAudioOffset(ctl.audioOffsetMs + 50) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("+50 ms") }
-                    TextButton({ ctl.setAudioOffset(0) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("0") }
-                }
             }
         },
         confirmButton = {

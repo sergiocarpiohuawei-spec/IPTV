@@ -32,9 +32,6 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     private var list: List<Channel> = emptyList()
     private var retries = 0
     private val handler = Handler(Looper.getMainLooper())
-    /** Sincronía de audio (ms): positivo = audio más tarde, negativo = audio antes. */
-    var audioOffsetMs by mutableIntStateOf(0); private set
-    private var delay: AudioDelayProcessor? = null
     /** Canal anterior (para volver con un botón). */
     private var prev: Pair<Channel, List<Channel>>? = null
     // Se crea al final: build() usa los campos de arriba
@@ -43,15 +40,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     private fun build(): ExoPlayer {
         val bufMs = effectiveBuffer * 1000
         // FFmpeg como decodificador de audio de respaldo: AC3, E-AC3, MP2, DTS… que muchos móviles no traen
-        // El procesador de sincronía solo se monta si se ha ajustado; si no, el audio va por el camino normal
-        delay = if (audioOffsetMs != 0) AudioDelayProcessor().also { it.shift(audioOffsetMs) } else null
-        val proc = delay
-        val renderers = if (proc == null) DefaultRenderersFactory(ctx) else object : DefaultRenderersFactory(ctx) {
-            override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioTrackPlaybackParams: Boolean) =
-                androidx.media3.exoplayer.audio.DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(proc))
-                    .build()
-        }
+        val renderers = DefaultRenderersFactory(ctx)
             .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true)
         return ExoPlayer.Builder(ctx, renderers)
@@ -146,12 +135,6 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     /** Vuelve al directo. */
     fun goLive() { if (player.isCurrentMediaItemSeekable) player.seekToDefaultPosition() }
 
-    fun setAudioOffset(ms: Int) {
-        val d = ms - audioOffsetMs
-        audioOffsetMs = ms
-        val p = delay
-        if (p != null && ms != 0) p.shift(d) else rebuild()
-    }
 
     fun play(ch: Channel, siblings: List<Channel>) {
         current?.let { if (it.id != ch.id || it.url != ch.url) prev = it to list }

@@ -11,8 +11,8 @@ android {
         applicationId = "com.carpio.tv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 34
-        versionName = "0.99"
+        versionCode = 35
+        versionName = "1.0"
     }
     signingConfigs {
         create("carpio") {
