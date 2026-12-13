@@ -11,8 +11,8 @@ android {
         applicationId = "com.carpio.tv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 38
-        versionName = "1.03"
+        versionCode = 39
+        versionName = "1.04"
     }
     signingConfigs {
         create("carpio") {
@@ -20,9 +20,13 @@ android {
             storePassword = "android"; keyAlias = "androiddebugkey"; keyPassword = "android"
         }
     }
+    // Solo ARM: móviles y Fire TV. Los x86 (emuladores) no hacen falta
+    defaultConfig { ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } }
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("carpio")
         }
     }
