@@ -22,7 +22,7 @@ fun AccountScreen(app: App, id: Long, back: () -> Unit) {
             .onSuccess { info = it }.onFailure { err = it.message ?: "Error" }
     }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Info de la cuenta") },
+        TopAppBar(title = { Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { AppBrand(showName = false); Text("  " + "Info de la cuenta") } },
             navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") } })
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -56,7 +56,7 @@ private fun Row2(k: String, v: String) {
 fun SettingsScreen(app: App, back: () -> Unit) {
     var buf by remember { mutableFloatStateOf(app.prefs.bufferSeconds.toFloat()) }
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Ajustes") },
+        TopAppBar(title = { Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) { AppBrand(showName = false); Text("  " + "Ajustes") } },
             navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") } })
     }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp)) {

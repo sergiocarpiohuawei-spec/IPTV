@@ -45,8 +45,8 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text("CarpioTV", fontWeight = FontWeight.Bold, color = Accent)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        AppBrand()
                         Text("  v${com.carpio.tv.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                     }
                 },

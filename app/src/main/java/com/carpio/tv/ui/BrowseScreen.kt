@@ -129,12 +129,20 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                         focusedContainerColor = Color.Transparent, unfocusedContainerColor = Color.Transparent
                     ),
                     modifier = Modifier.fillMaxWidth()
-                ) else Text(folder ?: playlist?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ) else Column {
+                    Text(playlist?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = if (folder != null) MaterialTheme.typography.bodySmall else MaterialTheme.typography.titleLarge,
+                        color = if (folder != null) Color.Gray else Color.Unspecified)
+                    folder?.let { Text(it, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
             },
             navigationIcon = {
-                IconButton({
-                    when { searching -> { searching = false; query = "" }; folder != null -> folder = null; else -> back() }
-                }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    AppBrand(showName = !searching)
+                    IconButton({
+                        when { searching -> { searching = false; query = "" }; folder != null -> folder = null; else -> back() }
+                    }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+                }
             },
             actions = {
                 if (ctl.current != null) IconButton({ casting = true }) { Icon(Icons.Default.Cast, "Enviar a TV") }

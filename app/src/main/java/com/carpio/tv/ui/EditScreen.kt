@@ -45,7 +45,7 @@ fun EditScreen(app: App, id: Long?, back: () -> Unit) {
 
     Scaffold(topBar = {
         TopAppBar(
-            title = { Text(if (id == null) "Nueva lista" else "Editar lista") },
+            title = { Row(verticalAlignment = Alignment.CenterVertically) { AppBrand(showName = false); Text(if (id == null) "  Nueva lista" else "  Editar lista") } },
             navigationIcon = { IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") } }
         )
     }) { pad ->
