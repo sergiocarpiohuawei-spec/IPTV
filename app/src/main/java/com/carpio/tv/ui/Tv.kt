@@ -43,12 +43,14 @@ fun Modifier.tvFocus(): Modifier = composed {
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun TvPlayer(ctl: PlayerController) {
+fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
+    var opts by remember { mutableStateOf(false) }
+    if (opts) PlayerOptionsDialog(ctl, onBuffer) { opts = false }
     var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
     var info by remember { mutableIntStateOf(0) } // se incrementa para mostrar la info unos segundos
     var showInfo by remember { mutableStateOf(true) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(opts) { if (!opts) runCatching { focus.requestFocus() } }
     LaunchedEffect(info, ctl.current) { showInfo = true; delay(8000); showInfo = false }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
@@ -60,7 +62,7 @@ fun TvPlayer(ctl: PlayerController) {
                     AKey.KEYCODE_DPAD_DOWN, AKey.KEYCODE_CHANNEL_DOWN -> { ctl.zap(1); true }
                     AKey.KEYCODE_DPAD_LEFT -> { mode = (mode + resizeModes.size - 1) % resizeModes.size; info++; true }
                     AKey.KEYCODE_DPAD_RIGHT -> { mode = (mode + 1) % resizeModes.size; info++; true }
-                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> { info++; true }
+                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER, AKey.KEYCODE_MENU -> { info++; opts = true; true }
                     else -> false
                 }
             }
@@ -78,7 +80,7 @@ fun TvPlayer(ctl: PlayerController) {
         ) {
             Text(ctl.current?.name ?: "", color = Color.White, fontSize = 28.sp)
             Text(
-                "▲▼ cambiar canal   ◀▶ aspecto: ${resizeModes[mode].second}   ATRÁS salir",
+                "▲▼ cambiar canal   ◀▶ aspecto: ${resizeModes[mode].second}   OK ⚙ opciones   ATRÁS salir",
                 color = Color.LightGray, fontSize = 16.sp
             )
             var t by remember { mutableStateOf(ctl.techInfo()) }

@@ -33,7 +33,7 @@ fun ReceiverScreen(act: MainActivity, app: App, openLists: () -> Unit) {
         incoming.value = null
     }
     BackHandler(ctl.current != null) { ctl.stop() }
-    if (ctl.current != null) { TvPlayer(ctl); return }
+    if (ctl.current != null) { TvPlayer(ctl) { app.prefs.bufferSeconds = it; ctl.setBuffer(it) }; return }
     Column(
         Modifier.fillMaxSize().padding(48.dp),
         horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center

@@ -127,7 +127,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
         MultiScreen(act, app, channels) { multi = false }
         return
     }
-    if (fullscreen && app.isTv) { TvPlayer(ctl); return }
+    if (fullscreen && app.isTv) { TvPlayer(ctl) { app.prefs.bufferSeconds = it; ctl.setBuffer(it) }; return }
     if (fullscreen) {
         PlayerBox(onCast = { casting = true }, ctl = ctl, modifier = Modifier.fillMaxSize(), full = !act.inPip.value, onBack = shrink, onBuffer = { app.prefs.bufferSeconds = it; ctl.setBuffer(it) })
         return
@@ -245,6 +245,8 @@ fun PlayerBox(
     var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
     var view by remember { mutableStateOf<PlayerView?>(null) }
     var tech by remember { mutableStateOf(false) }
+    var opts by remember { mutableStateOf(false) }
+    if (opts) PlayerOptionsDialog(ctl, onBuffer) { opts = false }
     var controls by remember { mutableStateOf(false) }
     Box(modifier.background(Color.Black)) {
         AndroidView(
@@ -295,7 +297,7 @@ fun PlayerBox(
                 )
                 onCast?.let { IconButton(it) { Icon(Icons.Default.Cast, "Enviar a TV", tint = Color.White) } }
                 IconButton({ tech = !tech }) { Icon(Icons.Default.Info, "Info técnica", tint = if (tech) Accent else Color.White) }
-                BufferControl(ctl, onBuffer)
+                IconButton({ opts = true }) { Icon(Icons.Default.Settings, "Opciones", tint = Color.White) }
                 VolumeControl(ctl)
                 TextButton({ mode = (mode + 1) % resizeModes.size }) {
                     Icon(Icons.Default.AspectRatio, null, tint = Color.White)
@@ -359,4 +361,33 @@ fun TechInfoBox(ctl: PlayerController, modifier: Modifier) {
     LaunchedEffect(ctl.player, ctl.current) { while (true) { txt = ctl.techInfo(); kotlinx.coroutines.delay(1000) } }
     Text(txt, color = Color.White, style = MaterialTheme.typography.bodySmall,
         modifier = modifier.background(Color(0xAA000000), RoundedCornerShape(8.dp)).padding(10.dp))
+}
+
+/** Ventana de opciones del reproductor (engranaje): buffer. Usable con dedo y con mando. */
+@Composable
+fun PlayerOptionsDialog(ctl: PlayerController, onBuffer: (Int) -> Unit, close: () -> Unit) {
+    var v by remember { mutableIntStateOf(ctl.bufferSeconds) }
+    fun set(x: Int) { v = x.coerceIn(1, 60) }
+    AlertDialog(
+        onDismissRequest = close,
+        icon = { Icon(Icons.Default.Settings, null) },
+        title = { Text("Opciones de reproducción") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Buffer: $v segundos", style = MaterialTheme.typography.titleMedium)
+                Text("Más buffer = menos cortes, pero tarda más en arrancar.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton({ set(v - 1) }, Modifier.tvFocus()) { Text("−") }
+                    OutlinedButton({ set(v + 1) }, Modifier.tvFocus()) { Text("+") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(3, 10, 30, 60).forEach { x -> TextButton({ set(x) }, Modifier.tvFocus()) { Text("${x}s") } }
+                }
+            }
+        },
+        confirmButton = {
+            Button({ if (v != ctl.bufferSeconds) onBuffer(v); close() }, Modifier.tvFocus()) { Text("Aplicar") }
+        },
+        dismissButton = { TextButton(close, Modifier.tvFocus()) { Text("Cancelar") } }
+    )
 }
