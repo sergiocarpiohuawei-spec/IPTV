@@ -118,6 +118,30 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     /** Silencia/activa el audio sin tocar el botón de silencio (multipantalla). */
     fun setAudible(on: Boolean) { player.volume = if (on && !muted) 1f else 0f }
 
+    /** Pista de audio disponible en el canal actual. */
+    data class AudioTrack(val group: androidx.media3.common.TrackGroup, val index: Int, val label: String, val selected: Boolean)
+
+    fun audioTracks(): List<AudioTrack> {
+        val out = ArrayList<AudioTrack>()
+        player.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }.forEach { g ->
+            for (i in 0 until g.length) {
+                val f = g.getTrackFormat(i)
+                val lang = f.language?.let { java.util.Locale(it).getDisplayLanguage(java.util.Locale("es")).replaceFirstChar { c -> c.uppercase() } }
+                val codec = f.sampleMimeType?.substringAfter('/')?.uppercase()
+                val parts = listOfNotNull(f.label, lang, codec, if (f.channelCount > 0) "${f.channelCount} canales" else null)
+                out += AudioTrack(g.mediaTrackGroup, i, parts.joinToString(" · ").ifBlank { "Pista ${out.size + 1}" },
+                    g.isTrackSelected(i))
+            }
+        }
+        return out
+    }
+
+    fun selectAudio(t: AudioTrack) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(androidx.media3.common.TrackSelectionOverride(t.group, t.index))
+            .build()
+    }
+
     /** Texto con la información técnica del canal actual. */
     fun techInfo(): String {
         val v = player.videoFormat

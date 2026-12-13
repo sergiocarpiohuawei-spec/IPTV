@@ -6,6 +6,7 @@ import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -381,7 +382,7 @@ fun PlayerOptionsDialog(ctl: PlayerController, onBuffer: (Int) -> Unit, close: (
         icon = { Icon(Icons.Default.Settings, null) },
         title = { Text("Opciones de reproducción") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Buffer: $v segundos", style = MaterialTheme.typography.titleMedium)
                 Text("Más buffer = menos cortes, pero tarda más en arrancar.", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -395,6 +396,7 @@ fun PlayerOptionsDialog(ctl: PlayerController, onBuffer: (Int) -> Unit, close: (
                             colors = whiteBtn()) { Text("${x}s") }
                     }
                 }
+                AudioTrackSection(ctl)
             }
         },
         confirmButton = {
@@ -408,3 +410,23 @@ fun PlayerOptionsDialog(ctl: PlayerController, onBuffer: (Int) -> Unit, close: (
 
 @Composable
 private fun whiteBtn() = ButtonDefaults.textButtonColors(contentColor = Color.White)
+
+/** Lista de pistas de audio del canal; la elegida se aplica al momento. */
+@Composable
+private fun AudioTrackSection(ctl: PlayerController) {
+    var tracks by remember { mutableStateOf(ctl.audioTracks()) }
+    HorizontalDivider(Modifier.padding(vertical = 4.dp))
+    Text("Pista de audio", style = MaterialTheme.typography.titleMedium)
+    if (tracks.isEmpty()) Text("Este canal no tiene pistas de audio reconocibles.", style = MaterialTheme.typography.bodySmall)
+    else if (tracks.size == 1) Text("Solo hay una: ${tracks[0].label}", style = MaterialTheme.typography.bodySmall)
+    else tracks.forEach { t ->
+        Row(
+            Modifier.fillMaxWidth().tvFocus().clickable { ctl.selectAudio(t); tracks = tracks.map { it.copy(selected = it === t) } }
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            RadioButton(t.selected, null, colors = RadioButtonDefaults.colors(selectedColor = Accent))
+            Text(t.label, color = Color.White)
+        }
+    }
+}
