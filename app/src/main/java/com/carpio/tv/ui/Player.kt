@@ -76,6 +76,9 @@ class PlayerController(ctx: Context, bufferSeconds: Int) {
         play(list[n], list)
     }
 
+    var muted by mutableStateOf(false); private set
+    fun toggleMute() { muted = !muted; player.volume = if (muted) 0f else 1f }
+
     fun stop() {
         handler.removeCallbacksAndMessages(null)
         player.stop()

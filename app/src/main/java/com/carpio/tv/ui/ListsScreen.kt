@@ -28,6 +28,14 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
     val lists by app.db.playlists().all().collectAsState(initial = null)
     var toDelete by remember { mutableStateOf<Playlist?>(null) }
     val scope = rememberCoroutineScope()
+    // Consulta la caducidad de las listas con cuenta (una vez por apertura)
+    var checked by remember { mutableStateOf(setOf<Long>()) }
+    LaunchedEffect(lists) {
+        lists?.filter { it.id !in checked && app.repo.xtreamOf(it) != null }?.forEach {
+            checked = checked + it.id
+            launch { app.repo.updateExpiry(it) }
+        }
+    }
     Scaffold(
         topBar = {
             TopAppBar(
@@ -63,20 +71,16 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
                                 if (p.lastUpdated > 0) "Actualizada: ${fmtDate(p.lastUpdated)}" else "Sin cargar",
                                 style = MaterialTheme.typography.bodySmall, color = Color.Gray
                             )
-                            if (p.type == "XTREAM" && p.expDate > 0) {
-                                val expired = p.expDate * 1000 < System.currentTimeMillis()
-                                Text(
-                                    "Caduca: ${fmtDate(p.expDate * 1000, false)}",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (expired) Accent else Color(0xFF81C784)
-                                )
+                            if (app.repo.xtreamOf(p) != null) {
+                                val (txt, col) = expiryText(p.expDate)
+                                Text(txt, style = MaterialTheme.typography.bodySmall, color = col)
                             }
                         }
                         Box {
                             IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Opciones") }
                             DropdownMenu(menu, { menu = false }) {
                                 DropdownMenuItem({ Text("Editar") }, { menu = false; go(Screen.Edit(p.id)) })
-                                if (p.type == "XTREAM")
+                                if (app.repo.xtreamOf(p) != null)
                                     DropdownMenuItem({ Text("Info de la cuenta") }, { menu = false; go(Screen.Account(p.id)) })
                                 DropdownMenuItem({ Text("Borrar") }, { menu = false; toDelete = p })
                             }
@@ -99,5 +103,16 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
             },
             dismissButton = { TextButton({ toDelete = null }) { Text("Cancelar") } }
         )
+    }
+}
+
+fun expiryText(exp: Long): Pair<String, Color> {
+    if (exp <= 0) return "Caducidad: sin fecha / ilimitada" to Color.Gray
+    val days = ((exp * 1000 - System.currentTimeMillis()) / 86_400_000L)
+    val d = fmtDate(exp * 1000, false)
+    return when {
+        exp * 1000 < System.currentTimeMillis() -> "CADUCADA el $d" to Accent
+        days < 7 -> "Caduca el $d (quedan $days días)" to Color(0xFFFFB74D)
+        else -> "Caduca el $d (quedan $days días)" to Color(0xFF81C784)
     }
 }

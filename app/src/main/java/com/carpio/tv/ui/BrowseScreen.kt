@@ -1,6 +1,8 @@
 package com.carpio.tv.ui
 
+import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
@@ -76,7 +78,14 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     }?.collectAsState(initial = emptyList()) ?: remember { mutableStateOf(emptyList<Channel>()) }
 
     val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-    val fullscreen = ctl.current != null && (landscape || act.inPip.value)
+    var forceFull by remember { mutableStateOf(false) }
+    val fullscreen = ctl.current != null && (landscape || act.inPip.value || forceFull)
+    // Pantalla completa pedida con un toque: gira a horizontal
+    LaunchedEffect(forceFull) {
+        act.requestedOrientation = if (forceFull) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else ActivityInfo.SCREEN_ORIENTATION_SENSOR
+    }
+    LaunchedEffect(ctl.current) { if (ctl.current == null) forceFull = false }
 
     // Barras del sistema ocultas en pantalla completa
     LaunchedEffect(fullscreen) {
@@ -90,6 +99,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
 
     BackHandler {
         when {
+            ctl.current != null && forceFull -> forceFull = false
             ctl.current != null && fullscreen -> ctl.stop()
             searching -> { searching = false; query = "" }
             folder != null -> folder = null
@@ -99,7 +109,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     }
 
     if (fullscreen) {
-        PlayerBox(ctl, Modifier.fillMaxSize(), showOverlay = !act.inPip.value)
+        PlayerBox(ctl, Modifier.fillMaxSize(), full = !act.inPip.value)
         return
     }
 
@@ -127,7 +137,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
         )
     }) { pad ->
         Column(Modifier.padding(pad).fillMaxSize()) {
-            if (ctl.current != null) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), true)
+            if (ctl.current != null) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = { forceFull = true })
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Text(it, color = Accent, modifier = Modifier.padding(12.dp)) }
             val showChannels = folder != null || query.isNotBlank()
@@ -182,9 +192,10 @@ private val resizeModes = listOf(
 
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerBox(ctl: PlayerController, modifier: Modifier, showOverlay: Boolean) {
+fun PlayerBox(ctl: PlayerController, modifier: Modifier, full: Boolean, onExpand: () -> Unit = {}) {
     var mode by remember { mutableIntStateOf(0) }
     var view by remember { mutableStateOf<PlayerView?>(null) }
+    var controls by remember { mutableStateOf(false) }
     Box(modifier.background(Color.Black)) {
         AndroidView(
             factory = { c ->
@@ -192,40 +203,46 @@ fun PlayerBox(ctl: PlayerController, modifier: Modifier, showOverlay: Boolean) {
                     player = ctl.player
                     keepScreenOn = true
                     setShowNextButton(false); setShowPreviousButton(false)
+                    setControllerVisibilityListener(PlayerView.ControllerVisibilityListener { v ->
+                        controls = v == android.view.View.VISIBLE
+                    })
                     view = this
                 }
             },
-            update = { it.resizeMode = resizeModes[mode].first },
+            update = {
+                it.useController = full
+                it.resizeMode = if (full) resizeModes[mode].first else AspectRatioFrameLayout.RESIZE_MODE_FIT
+            },
             modifier = Modifier.fillMaxSize()
         )
-        if (showOverlay) {
-            // Capa de gestos: deslizar vertical = cambiar canal; toque = mostrar/ocultar controles
-            Box(
-                Modifier.fillMaxSize()
-                    .pointerInput(Unit) {
-                        var acc = 0f
-                        detectVerticalDragGestures(
-                            onDragStart = { acc = 0f },
-                            onDragEnd = {
-                                if (acc < -120) ctl.zap(1) else if (acc > 120) ctl.zap(-1)
-                            }
-                        ) { _, d -> acc += d }
+        // Capa de gestos: deslizar vertical = cambiar canal; toque = ampliar (mini) o mostrar controles (completa)
+        Box(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    var acc = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { acc = 0f },
+                        onDragEnd = { if (acc < -120) ctl.zap(1) else if (acc > 120) ctl.zap(-1) }
+                    ) { _, d -> acc += d }
+                }
+                .pointerInput(full) {
+                    detectTapGestures {
+                        if (!full) onExpand()
+                        else view?.let { v -> if (v.isControllerFullyVisible) v.hideController() else v.showController() }
                     }
-                    .pointerInput(Unit) {
-                        detectTapGestures {
-                            view?.let { v -> if (v.isControllerFullyVisible) v.hideController() else v.showController() }
-                        }
-                    }
-            )
+                }
+        )
+        if (full && controls) {
             Row(
-                Modifier.align(Alignment.TopStart).fillMaxWidth().padding(8.dp),
+                Modifier.align(Alignment.TopStart).fillMaxWidth()
+                    .background(Color(0x88000000)).padding(horizontal = 8.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     ctl.current?.name ?: "", color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f).background(Color(0x88000000), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                    modifier = Modifier.weight(1f)
                 )
+                VolumeControl(ctl)
                 TextButton({ mode = (mode + 1) % resizeModes.size }) {
                     Icon(Icons.Default.AspectRatio, null, tint = Color.White)
                     Text(" " + resizeModes[mode].second, color = Color.White)
@@ -239,4 +256,29 @@ fun PlayerBox(ctl: PlayerController, modifier: Modifier, showOverlay: Boolean) {
             )
         }
     }
+}
+
+/** Botón de silencio + barra de volumen del sistema (multimedia). */
+@Composable
+private fun VolumeControl(ctl: PlayerController) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val am = remember { ctx.getSystemService(AudioManager::class.java) }
+    val max = remember { am.getStreamMaxVolume(AudioManager.STREAM_MUSIC) }
+    var vol by remember { mutableFloatStateOf(am.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat()) }
+    IconButton({ ctl.toggleMute() }) {
+        Icon(
+            if (ctl.muted || vol == 0f) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+            if (ctl.muted) "Activar sonido" else "Silenciar", tint = Color.White
+        )
+    }
+    Slider(
+        value = vol,
+        onValueChange = {
+            vol = it
+            am.setStreamVolume(AudioManager.STREAM_MUSIC, it.toInt(), 0)
+            if (ctl.muted && it > 0) ctl.toggleMute()
+        },
+        valueRange = 0f..max.toFloat(),
+        modifier = Modifier.width(140.dp)
+    )
 }

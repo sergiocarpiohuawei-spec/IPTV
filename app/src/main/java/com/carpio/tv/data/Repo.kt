@@ -45,7 +45,18 @@ class Repo(private val db: AppDb) {
         }
     }
 
-    suspend fun accountInfo(p: Playlist): AccountInfo = withContext(Dispatchers.IO) {
+    /** Lista con datos Xtream (también una M3U cuyo enlace lleva usuario y contraseña), o null. */
+    fun xtreamOf(p: Playlist): Playlist? = if (p.type == "XTREAM") p
+        else detectXtream(p.url)?.let { (s, u, pw) -> p.copy(server = s, username = u, password = pw) }
+
+    /** Consulta la caducidad y la guarda en la lista. */
+    suspend fun updateExpiry(p: Playlist) {
+        val x = xtreamOf(p) ?: return
+        runCatching { accountInfo(x) }.onSuccess { db.playlists().update(p.copy(expDate = it.expDate)) }
+    }
+
+    suspend fun accountInfo(p0: Playlist): AccountInfo = withContext(Dispatchers.IO) {
+        val p = xtreamOf(p0) ?: error("La lista no tiene datos de cuenta")
         val j = JSONObject(getText("${base(p)}/player_api.php?username=${enc(p.username)}&password=${enc(p.password)}"))
         val u = j.getJSONObject("user_info")
         AccountInfo(
@@ -71,8 +82,9 @@ class Repo(private val db: AppDb) {
             if (buffer.isNotEmpty()) { chDao.insertAll(buffer.toList()); buffer.clear() }
         }
         var exp = p.expDate
+        runCatching { exp = accountInfo(p).expDate }
         if (p.type == "XTREAM") {
-            runCatching { exp = accountInfo(p).expDate }
+            
             val b = base(p)
             val auth = "username=${enc(p.username)}&password=${enc(p.password)}"
             val cats = JSONArray(getText("$b/player_api.php?$auth&action=get_live_categories"))

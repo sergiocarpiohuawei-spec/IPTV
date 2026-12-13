@@ -12,7 +12,7 @@ Reproductor IPTV para Android (móvil, Android 10+), escrito en Kotlin + Jetpack
 - Ajustes: tamaño de buffer; formato TS/HLS por lista Xtream.
 
 ## Instalar
-Descarga `apk/CarpioTV-0.1.apk` en el móvil e instálalo (permite "orígenes desconocidos").
+Descarga `apk/CarpioTV-0.2.apk` en el móvil e instálalo (permite "orígenes desconocidos").
 
 ## Compilar
 Android Studio, o `./gradlew assembleRelease` con el SDK de Android configurado.
