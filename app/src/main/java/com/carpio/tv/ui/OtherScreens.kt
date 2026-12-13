@@ -64,6 +64,14 @@ fun SettingsScreen(app: App, back: () -> Unit) {
             Text("Más buffer = menos cortes, pero tarda más en arrancar el canal.",
                 style = MaterialTheme.typography.bodySmall)
             Slider(buf, { buf = it; app.prefs.bufferSeconds = it.toInt() }, valueRange = 1f..60f, steps = 58)
+            // Botones para el mando de la tele (y también útiles en el móvil)
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                fun set(v: Int) { val c = v.coerceIn(1, 60); buf = c.toFloat(); app.prefs.bufferSeconds = c }
+                OutlinedButton({ set(buf.toInt() - 1) }, Modifier.tvFocus()) { Text("−") }
+                OutlinedButton({ set(buf.toInt() + 1) }, Modifier.tvFocus()) { Text("+") }
+                listOf(3, 10, 30, 60).forEach { v -> TextButton({ set(v) }, Modifier.tvFocus()) { Text("${v}s") } }
+            }
             Spacer(Modifier.height(24.dp))
             Text("Relación de aspecto por defecto", style = MaterialTheme.typography.titleMedium)
             var asp by remember { mutableIntStateOf(app.prefs.aspectMode) }
