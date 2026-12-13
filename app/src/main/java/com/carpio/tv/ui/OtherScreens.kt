@@ -85,8 +85,6 @@ fun SettingsScreen(app: App, back: () -> Unit) {
                     Text(label)
                 }
             }
-            Spacer(Modifier.height(24.dp))
-            UpdateSection()
             Spacer(Modifier.height(16.dp))
             Text("El formato de emisión (MPEG-TS / HLS) se elige en cada lista Xtream.",
                 style = MaterialTheme.typography.bodySmall)
@@ -96,7 +94,7 @@ fun SettingsScreen(app: App, back: () -> Unit) {
 
 /** Ajustes → Buscar actualizaciones (descarga desde GitHub e instala). */
 @Composable
-private fun UpdateSection() {
+fun UpdateSection() {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var msg by remember { mutableStateOf<String?>(null) }

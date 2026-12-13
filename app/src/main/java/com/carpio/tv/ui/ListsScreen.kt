@@ -30,6 +30,18 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
     val lists by app.db.playlists().all().collectAsState(initial = null)
     var toDelete by remember { mutableStateOf<Playlist?>(null) }
     var sendingLists by remember { mutableStateOf(false) }
+    var showUpdate by remember { mutableStateOf(false) }
+    // Comprobación silenciosa al abrir: marca el icono si hay versión nueva
+    var hasUpdate by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        runCatching { com.carpio.tv.data.checkUpdate() }
+            .onSuccess { hasUpdate = it.versionCode > com.carpio.tv.BuildConfig.VERSION_CODE }
+    }
+    if (showUpdate) AlertDialog(
+        onDismissRequest = { showUpdate = false },
+        text = { Column { UpdateSection() } },
+        confirmButton = { TextButton({ showUpdate = false }) { Text("Cerrar") } }
+    )
     val l0 = lists
     if (sendingLists) SendListsDialog(l0 ?: emptyList()) { sendingLists = false }
     val scope = rememberCoroutineScope()
@@ -53,6 +65,9 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
                 actions = {
                     if (app.isTv) IconButton({ go(Screen.Receiver) }) { Icon(Icons.Default.CastConnected, "Modo receptor") }
                     else IconButton({ sendingLists = true }, enabled = !l0.isNullOrEmpty()) { Icon(Icons.Default.Upload, "Enviar listas a la TV") }
+                    IconButton({ showUpdate = true }) {
+                        BadgedBox(badge = { if (hasUpdate) Badge() }) { Icon(Icons.Default.SystemUpdate, "Buscar actualizaciones") }
+                    }
                     IconButton({ go(Screen.Settings) }) { Icon(Icons.Default.Settings, "Ajustes") }
                 }
             )
