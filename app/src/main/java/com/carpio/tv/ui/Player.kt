@@ -60,6 +60,14 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
                         if (state == Player.STATE_READY) { retries = 0; status = null }
                     }
                     override fun onPlayerError(error: PlaybackException) {
+                        // Canal fijo con duplicados: probar el siguiente con el mismo nombre
+                        if (backups.isNotEmpty()) {
+                            val next = backups.removeAt(0)
+                            backupTry++
+                            status = "Probando alternativa $backupTry…"
+                            handler.post { startItem(next) }
+                            return
+                        }
                         if (retries < MAX_RETRIES) {
                             retries++
                             status = "Reconectando… ($retries/$MAX_RETRIES)"
@@ -91,7 +99,26 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         current?.let { play(it, list) }
     }
 
+    private val backups = ArrayList<Channel>()
+    private var backupTry = 0
+
+    /** Reproduce un canal fijo: el primero de los candidatos y los demás como respaldo. */
+    fun playWithBackups(candidates: List<Channel>, siblings: List<Channel>) {
+        if (candidates.isEmpty()) return
+        play(candidates.first(), siblings)
+        backups.addAll(candidates.drop(1))
+    }
+
+    private fun startItem(ch: Channel) {
+        current = ch
+        retries = 0
+        player.setMediaItem(MediaItem.fromUri(ch.url))
+        player.prepare()
+        player.play()
+    }
+
     fun play(ch: Channel, siblings: List<Channel>) {
+        backups.clear(); backupTry = 0
         list = siblings
         current = ch
         retries = 0

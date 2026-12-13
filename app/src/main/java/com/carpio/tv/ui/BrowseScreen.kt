@@ -8,6 +8,7 @@ import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
@@ -46,7 +47,7 @@ import com.carpio.tv.data.Playlist
 import kotlinx.coroutines.launch
 
 @OptIn(UnstableApi::class)
-@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -77,7 +78,40 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     }
     LaunchedEffect(id) { playlist = app.db.playlists().get(id); refresh() }
 
+    var tvFull by remember { mutableStateOf(false) }
     val folders by dao.folders(id).collectAsState(initial = emptyList())
+    // Canales fijos: se resuelven por nombre contra la lista actual (tras cada actualización)
+    val pinned by app.db.pinned().all(id).collectAsState(initial = emptyList())
+    val resolved by produceState(emptyMap<String, List<Channel>>(), pinned, playlist?.lastUpdated) {
+        value = pinned.associate { it.name to dao.byName(id, it.name, it.groupName) }
+    }
+    var pinTarget by remember { mutableStateOf<Channel?>(null) }
+    val pinnedNames = pinned.map { it.name }.toSet()
+    fun playPinned(p: com.carpio.tv.data.Pinned) {
+        val cands = resolved[p.name].orEmpty()
+        if (cands.isEmpty()) return
+        if (app.isTv && ctl.current?.name == p.name) { tvFull = true; return }
+        ctl.playWithBackups(cands, pinned.mapNotNull { resolved[it.name]?.firstOrNull() })
+    }
+    pinTarget?.let { ch ->
+        val isPinned = ch.name in pinnedNames
+        AlertDialog(
+            onDismissRequest = { pinTarget = null },
+            title = { Text(ch.name) },
+            text = { Text(if (isPinned) "¿Quitar de canales fijos?" else "¿Añadir a canales fijos? Se buscará siempre por su nombre, aunque la lista se actualice.") },
+            confirmButton = {
+                Button({
+                    scope.launch {
+                        val d = app.db.pinned()
+                        if (isPinned) d.remove(id, ch.name)
+                        else d.insert(com.carpio.tv.data.Pinned(playlistId = id, name = ch.name, groupName = ch.groupName, pos = d.nextPos(id)))
+                    }
+                    pinTarget = null
+                }, Modifier.tvFocus()) { Text(if (isPinned) "Quitar" else "Fijar") }
+            },
+            dismissButton = { TextButton({ pinTarget = null }, Modifier.tvFocus()) { Text("Cancelar", color = Color.White) } }
+        )
+    }
     val channels by remember(folder, query) {
         val q = query.trim()
         when {
@@ -93,7 +127,6 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     var multi by remember { mutableStateOf(false) }
     var forceFull by remember { mutableStateOf(false) }
     var forceMini by remember { mutableStateOf(false) }
-    var tvFull by remember { mutableStateOf(false) }
     LaunchedEffect(ctl.current == null) { if (ctl.current == null) tvFull = false }
     val fullscreen = ctl.current != null && (act.inPip.value ||
         if (app.isTv) tvFull else (forceFull || (landscape && !forceMini)))
@@ -192,6 +225,9 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
       }
       CastBar()
       Row(Modifier.fillMaxSize()) {
+        if (app.isTv && folder == null && query.isBlank() && pinned.isNotEmpty())
+            PinnedStrip(pinned, resolved, ctl.current?.name, horizontal = false, modifier = Modifier.width(300.dp).fillMaxHeight(),
+                onClick = { playPinned(it) }, onLong = { p -> resolved[p.name]?.firstOrNull()?.let { pinTarget = it } ?: scope.launch { app.db.pinned().remove(id, p.name) } })
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (ctl.current != null && !app.isTv) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = expand)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -210,6 +246,10 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             }
             LazyColumn(Modifier.fillMaxSize(), state = if (showChannels) channelListState else folderListState) {
                 if (!showChannels) {
+                    if (!app.isTv && pinned.isNotEmpty()) item {
+                        PinnedStrip(pinned, resolved, ctl.current?.name, horizontal = true,
+                            onClick = { playPinned(it) }, onLong = { p -> resolved[p.name]?.firstOrNull()?.let { pinTarget = it } ?: scope.launch { app.db.pinned().remove(id, p.name) } })
+                    }
                     if (folders.isEmpty() && !loading) item {
                         Text("No hay canales. Pulsa actualizar.", Modifier.padding(16.dp), color = Color.Gray)
                     }
@@ -231,7 +271,9 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                             colors = ListItemDefaults.colors(
                                 containerColor = if (sel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
                             ),
-                            modifier = Modifier.let { if (sel) it.focusRequester(playingFocus) else it }.tvFocus().clickable {
+                            trailingContent = if (ch.name in pinnedNames) ({ Icon(Icons.Default.PushPin, "Fijo", tint = Accent, modifier = Modifier.size(18.dp)) }) else null,
+                            modifier = Modifier.let { if (sel) it.focusRequester(playingFocus) else it }.tvFocus()
+                                .combinedClickable(onLongClick = { pinTarget = ch }) {
                                 // Tele: 1.er OK = miniatura, 2.º OK sobre el mismo canal = pantalla completa
                                 if (app.isTv && ctl.current?.id == ch.id) tvFull = true else ctl.play(ch, channels)
                             }
@@ -482,5 +524,50 @@ private fun AudioTrackSection(ctl: PlayerController) {
             RadioButton(t.selected, null, colors = RadioButtonDefaults.colors(selectedColor = Accent))
             Text(t.label, color = Color.White)
         }
+    }
+}
+
+/** Canales fijos: fila deslizable (móvil) o columna (tele). */
+@kotlin.OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+private fun PinnedStrip(
+    pinned: List<com.carpio.tv.data.Pinned>, resolved: Map<String, List<Channel>>, playingName: String?,
+    horizontal: Boolean, modifier: Modifier = Modifier,
+    onClick: (com.carpio.tv.data.Pinned) -> Unit, onLong: (com.carpio.tv.data.Pinned) -> Unit
+) {
+    @Composable
+    fun Tile(p: com.carpio.tv.data.Pinned) {
+        val ch = resolved[p.name]?.firstOrNull()
+        val playing = p.name == playingName
+        val m = Modifier.tvFocus().combinedClickable(onLongClick = { onLong(p) }) { onClick(p) }
+            .alpha(if (ch == null) 0.4f else 1f)
+            .background(if (playing) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent, RoundedCornerShape(8.dp))
+            .padding(6.dp)
+        if (horizontal) Column(m.width(84.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Logo(ch?.logo)
+            Text(p.name, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            if (ch == null) Text("no disponible", fontSize = 10.sp, color = Accent)
+        } else Row(m.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Logo(ch?.logo)
+            Column(Modifier.padding(start = 10.dp)) {
+                Text(p.name, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (ch == null) Text("no disponible", fontSize = 11.sp, color = Accent)
+                else if ((resolved[p.name]?.size ?: 0) > 1) Text("${resolved[p.name]!!.size} fuentes", fontSize = 11.sp, color = Color.Gray)
+            }
+        }
+    }
+    Column(modifier.background(Color(0xFF16181E))) {
+        Row(Modifier.padding(start = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.PushPin, null, tint = Accent, modifier = Modifier.size(14.dp))
+            Text(" Canales fijos", fontSize = 12.sp, color = Color(0xFFA0A0A0))
+        }
+        if (horizontal) androidx.compose.foundation.lazy.LazyRow(
+            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) { items(pinned, key = { it.id }) { Tile(it) } }
+        else LazyColumn(contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            items(pinned, key = { it.id }) { Tile(it) }
+        }
+        if (horizontal) HorizontalDivider()
     }
 }
