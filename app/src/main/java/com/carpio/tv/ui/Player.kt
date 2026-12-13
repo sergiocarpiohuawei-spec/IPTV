@@ -97,6 +97,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         retries = 0
         status = null
         handler.removeCallbacksAndMessages(null)
+        paused = false
         player.setMediaItem(MediaItem.fromUri(ch.url))
         player.prepare()
         player.play()
@@ -109,6 +110,10 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         val i = list.indexOfFirst { it.id == c.id }.coerceAtLeast(0)
         play(list[(i + dir + list.size) % list.size], list)
     }
+
+    /** En pausa el reproductor sigue descargando: el buffer crece mientras dure la pausa. */
+    var paused by mutableStateOf(false); private set
+    fun togglePause() { paused = !paused; player.playWhenReady = !paused }
 
     fun toggleMute() { muted = !muted; player.volume = if (muted) 0f else 1f }
 
@@ -169,5 +174,5 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         return sb.toString()
     }
 
-    companion object { const val MAX_RETRIES = 5; const val PREVIEW_BUFFER = 1; const val START_MS = 3000 }
+    companion object { const val MAX_RETRIES = 5; const val PREVIEW_BUFFER = 1; const val START_MS = 10000 }
 }

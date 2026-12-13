@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -49,6 +51,7 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
     var opts by remember { mutableStateOf(false) }
     var mode by remember { mutableIntStateOf(ctl.defaultAspect) }
     var aspectMsg by remember { mutableIntStateOf(0) }
+    var sel by remember { mutableIntStateOf(1) } // 0 = pausa, 1 = engranaje
     var showAspect by remember { mutableStateOf(false) }
     LaunchedEffect(aspectMsg) { if (aspectMsg > 0) { showAspect = true; delay(1500); showAspect = false } }
     if (opts) PlayerOptionsDialog(ctl, onBuffer, mode, tvModes.map { it.first }, { mode = it; aspectMsg++ }) { opts = false }
@@ -67,9 +70,12 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
                 when (e.nativeKeyEvent.keyCode) {
                     AKey.KEYCODE_DPAD_UP, AKey.KEYCODE_CHANNEL_UP -> { ctl.zap(-1); true }
                     AKey.KEYCODE_DPAD_DOWN, AKey.KEYCODE_CHANNEL_DOWN -> { ctl.zap(1); true }
-                    AKey.KEYCODE_DPAD_LEFT -> { mode = (mode + tvModes.size - 1) % tvModes.size; aspectMsg++; true }
-                    AKey.KEYCODE_DPAD_RIGHT -> { mode = (mode + 1) % tvModes.size; aspectMsg++; true }
-                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> { if (!wasHidden) opts = true; true }
+                    AKey.KEYCODE_DPAD_LEFT -> { sel = 0; true }
+                    AKey.KEYCODE_DPAD_RIGHT -> { sel = 1; true }
+                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> {
+                        if (!wasHidden) { if (sel == 0) ctl.togglePause() else opts = true }; true
+                    }
+                    AKey.KEYCODE_MEDIA_PLAY_PAUSE, AKey.KEYCODE_MEDIA_PAUSE, AKey.KEYCODE_MEDIA_PLAY -> { ctl.togglePause(); true }
                     AKey.KEYCODE_MENU -> { opts = true; true }
                     else -> false
                 }
@@ -95,7 +101,7 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
         ) {
             Text(ctl.current?.name ?: "", color = Color.White, fontSize = 28.sp)
             Text(
-                "▲▼ cambiar canal   ◀▶ aspecto: ${tvModes[mode].first}   ATRÁS salir",
+                "▲▼ cambiar canal   ◀▶ elegir ⏸ / ⚙   ATRÁS salir",
                 color = Color.LightGray, fontSize = 16.sp
             )
             var t by remember { mutableStateOf(ctl.techInfo()) }
@@ -103,14 +109,21 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
             Text(t, color = Color.LightGray, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
         }
         if (showInfo && !opts) Row(
-            Modifier.align(Alignment.BottomEnd).padding(32.dp)
-                .background(Color(0xCC1C1F27), RoundedCornerShape(40.dp))
-                .border(3.dp, Accent, RoundedCornerShape(40.dp))
-                .padding(14.dp),
-            verticalAlignment = Alignment.CenterVertically
+            Modifier.align(Alignment.BottomEnd).padding(32.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Icon(Icons.Default.Settings, "Opciones", tint = Color.White, modifier = Modifier.size(44.dp))
+            listOf(
+                if (ctl.paused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                Icons.Default.Settings
+            ).forEachIndexed { i, ic ->
+                Box(
+                    Modifier.background(Color(0xCC1C1F27), RoundedCornerShape(40.dp))
+                        .border(3.dp, if (sel == i) Accent else Color(0x55FFFFFF), RoundedCornerShape(40.dp))
+                        .padding(14.dp)
+                ) { Icon(ic, null, tint = Color.White, modifier = Modifier.size(44.dp)) }
+            }
         }
+        if (ctl.paused) PausedBadge(ctl, Modifier.align(Alignment.Center))
         ctl.status?.let {
             Text(it, color = Color.White, fontSize = 20.sp,
                 modifier = Modifier.align(Alignment.Center).background(Color(0xAA000000), RoundedCornerShape(8.dp)).padding(16.dp))
@@ -176,3 +189,22 @@ val tvModes = listOf(
     Triple("4:3", AspectRatioFrameLayout.RESIZE_MODE_FILL, 4f / 3f),
     Triple("16:9", AspectRatioFrameLayout.RESIZE_MODE_FILL, 16f / 9f),
 )
+
+/** Aviso de pausa con los segundos de buffer acumulados. */
+@Composable
+fun PausedBadge(ctl: PlayerController, modifier: Modifier) {
+    var secs by remember { mutableStateOf(0.0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            secs = (ctl.player.bufferedPosition - ctl.player.currentPosition).coerceAtLeast(0) / 1000.0
+            delay(500)
+        }
+    }
+    Column(
+        modifier.background(Color(0xCC1C1F27), RoundedCornerShape(16.dp)).padding(horizontal = 28.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text("⏸ Pausa", color = Color.White, fontSize = 30.sp)
+        Text("Buffer cargado: ${"%.0f".format(secs)} s de ${ctl.bufferSeconds} s", color = Color.LightGray, fontSize = 18.sp)
+    }
+}

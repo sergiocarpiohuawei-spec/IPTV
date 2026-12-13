@@ -325,11 +325,19 @@ fun PlayerBox(
             }
         }
         // Engranaje grande y fácil de pulsar mientras se ven los controles
-        if (full && controls) FilledIconButton(
-            { opts = true },
-            Modifier.align(Alignment.CenterEnd).padding(end = 24.dp).size(64.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC1C1F27), contentColor = Color.White)
-        ) { Icon(Icons.Default.Settings, "Opciones", Modifier.size(36.dp)) }
+        if (full && controls) Column(
+            Modifier.align(Alignment.CenterEnd).padding(end = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            val c = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC1C1F27), contentColor = Color.White)
+            FilledIconButton({ ctl.togglePause() }, Modifier.size(64.dp), colors = c) {
+                Icon(if (ctl.paused) Icons.Default.PlayArrow else Icons.Default.Pause, "Pausa", Modifier.size(36.dp))
+            }
+            FilledIconButton({ opts = true }, Modifier.size(64.dp), colors = c) {
+                Icon(Icons.Default.Settings, "Opciones", Modifier.size(36.dp))
+            }
+        }
+        if (full && ctl.paused) PausedBadge(ctl, Modifier.align(Alignment.Center))
         if (full && tech) TechInfoBox(ctl, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 72.dp))
         ctl.status?.let {
             Text(

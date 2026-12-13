@@ -1,1 +1,1 @@
-{"versionCode": 26, "versionName": "0.91", "notes": "El canal arranca con 3 s de buffer y sigue cargando hasta el configurado."}
+{"versionCode": 27, "versionName": "0.92", "notes": "Arranque con 10 s; pausa que sigue cargando el buffer."}
