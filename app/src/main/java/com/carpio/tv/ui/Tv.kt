@@ -95,11 +95,10 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
             Modifier.align(Alignment.BottomEnd).padding(32.dp)
                 .background(Color(0xCC1C1F27), RoundedCornerShape(40.dp))
                 .border(3.dp, Accent, RoundedCornerShape(40.dp))
-                .padding(horizontal = 22.dp, vertical = 14.dp),
+                .padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Default.Settings, "Opciones", tint = Color.White, modifier = Modifier.size(40.dp))
-            Text("  OK  Opciones", color = Color.White, fontSize = 22.sp)
+            Icon(Icons.Default.Settings, "Opciones", tint = Color.White, modifier = Modifier.size(44.dp))
         }
         ctl.status?.let {
             Text(it, color = Color.White, fontSize = 20.sp,

@@ -2,7 +2,6 @@ package com.carpio.tv.data
 
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.Request
@@ -44,9 +43,40 @@ suspend fun downloadAndInstall(ctx: Context, progress: (Float) -> Unit) {
         }
         f
     }
-    val uri = FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", file)
-    ctx.startActivity(Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, "application/vnd.android.package-archive")
-        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-    })
+    installApk(ctx, file)
+}
+
+/** Instala con PackageInstaller (más fiable en Fire TV que abrir el APK). */
+fun installApk(ctx: Context, file: File) {
+    val pi = ctx.packageManager.packageInstaller
+    val params = android.content.pm.PackageInstaller.SessionParams(
+        android.content.pm.PackageInstaller.SessionParams.MODE_FULL_INSTALL
+    )
+    val id = pi.createSession(params)
+    pi.openSession(id).use { session ->
+        session.openWrite("CarpioTV.apk", 0, file.length()).use { out ->
+            file.inputStream().use { it.copyTo(out) }
+            session.fsync(out)
+        }
+        val intent = Intent(ctx, InstallReceiver::class.java)
+        val flags = android.app.PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (android.os.Build.VERSION.SDK_INT >= 31) android.app.PendingIntent.FLAG_MUTABLE else 0)
+        val pending = android.app.PendingIntent.getBroadcast(ctx, id, intent, flags)
+        session.commit(pending.intentSender)
+    }
+}
+
+/** Recibe el estado de la instalación: si Android pide confirmación, abre su ventana. */
+class InstallReceiver : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) {
+        val status = intent.getIntExtra(android.content.pm.PackageInstaller.EXTRA_STATUS, -999)
+        if (status == android.content.pm.PackageInstaller.STATUS_PENDING_USER_ACTION) {
+            @Suppress("DEPRECATION")
+            val confirm = intent.getParcelableExtra<Intent>(Intent.EXTRA_INTENT) ?: return
+            ctx.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } else if (status != android.content.pm.PackageInstaller.STATUS_SUCCESS) {
+            val msg = intent.getStringExtra(android.content.pm.PackageInstaller.EXTRA_STATUS_MESSAGE) ?: "error $status"
+            android.widget.Toast.makeText(ctx, "No se pudo instalar: $msg", android.widget.Toast.LENGTH_LONG).show()
+        }
+    }
 }
