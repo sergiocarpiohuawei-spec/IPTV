@@ -20,5 +20,5 @@ class Prefs(c: Context) {
     var radioDelayMs: Int
         get() = sp.getInt("radioDelay", 0)
         set(v) = sp.edit().putInt("radioDelay", v).apply()
-    companion object { const val DEFAULT_RADIO = "https://livefastly-webs.ondacero.es/ondacero-live/audio/master.m3u8" }
+    companion object { const val DEFAULT_RADIO = "https://atres-live.ondacero.es/live/ondacero/bitrate_1.m3u8" }
 }

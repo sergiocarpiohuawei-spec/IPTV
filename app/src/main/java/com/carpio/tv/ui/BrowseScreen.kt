@@ -599,24 +599,24 @@ private fun PinnedStrip(
 @Composable
 fun RadioSection(ctl: PlayerController) {
     val prefs = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.carpio.tv.App).prefs
-    var url by remember { mutableStateOf(prefs.radioUrl) }
     val r = ctl.radio
+    var secs by remember { mutableStateOf(fmtSecs(prefs.radioDelayMs)) }
     HorizontalDivider(Modifier.padding(vertical = 4.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Audio de Onda Cero (radio)", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Switch(r.on, { prefs.radioUrl = url; ctl.useRadio(it, url, prefs.radioDelayMs) }, Modifier.tvFocus())
+        Switch(r.on, { ctl.useRadio(it, com.carpio.tv.data.Prefs.DEFAULT_RADIO, prefs.radioDelayMs) }, Modifier.tvFocus())
     }
-    if (r.on) {
-        Text("Retraso de la radio: %.1f s".format(r.delayMs / 1000f))
-        Text("La TV suele ir por detrás de la radio: añade retraso hasta que cuadre.", style = MaterialTheme.typography.bodySmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf(-5000 to "−5s", -500 to "−0,5", 500 to "+0,5", 5000 to "+5s").forEach { (d, t) ->
-                OutlinedButton({ r.shift(d); }, Modifier.tvFocus(),
-                    colors = whiteBtn(), contentPadding = PaddingValues(horizontal = 10.dp)) { Text(t) }
-            }
-        }
-        LaunchedEffect(r.delayMs) { prefs.radioDelayMs = r.delayMs }
-    } else {
-        OutlinedTextField(url, { url = it }, Modifier.fillMaxWidth(), label = { Text("Dirección de la emisora") }, singleLine = true)
+    Text("Desfase de la radio en segundos (positivo = retrasa, negativo = adelanta)", style = MaterialTheme.typography.bodySmall)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        OutlinedTextField(secs, { secs = it.filter { c -> c.isDigit() || c in "-.," } }, Modifier.width(120.dp).tvFocus(),
+            singleLine = true, label = { Text("Segundos") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Text))
+        Button({
+            val ms = ((secs.replace(',', '.').toFloatOrNull() ?: 0f) * 1000).toInt()
+            prefs.radioDelayMs = ms; r.setDelay(ms)
+        }, Modifier.tvFocus()) { Text("Aplicar") }
     }
+    if (r.on) Text("Desfase actual: ${fmtSecs(r.delayMs)} s", style = MaterialTheme.typography.bodySmall)
 }
+
+private fun fmtSecs(ms: Int) = if (ms % 1000 == 0) "${ms / 1000}" else "%.1f".format(ms / 1000f)

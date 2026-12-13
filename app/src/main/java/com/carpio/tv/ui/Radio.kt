@@ -36,26 +36,27 @@ class RadioAudio(private val ctx: Context) {
             MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()).build())
         pl.prepare(); pl.playWhenReady = true
         on = true; delayMs = 0
-        shift(delay)
+        // espera a que cargue la ventana antes de desplazarse
+        h.postDelayed({ shift(delay) }, 1_500)
     }
 
-    /** Cambia el retraso en [d] ms (positivo = la radio suena más tarde). */
-    fun shift(d: Int) {
+    /** Fija el desfase en ms (positivo = radio más tarde, negativo = más pronto). */
+    fun setDelay(ms: Int) { shift(ms - delayMs) }
+
+    private fun shift(d: Int) {
         val pl = p ?: return
         if (d == 0) return
-        h.removeCallbacksAndMessages(null)
-        pl.playbackParameters = PlaybackParameters.DEFAULT; pl.playWhenReady = true
-        if (d > 0) {
+        h.removeCallbacksAndMessages(null); pl.playWhenReady = true
+        if (pl.isCurrentMediaItemSeekable && pl.duration > 0) {
+            // HLS en directo: moverse dentro de la ventana de la emisora
+            val target = (pl.currentPosition - d).coerceIn(0, maxOf(0, pl.duration - 2_000))
+            delayMs += (pl.currentPosition - target).toInt()
+            pl.seekTo(target)
+        } else if (d > 0) {
             pl.playWhenReady = false
             h.postDelayed({ pl.playWhenReady = true }, d.toLong())
-        } else {
-            val catchUp = minOf(-d, delayMs)  // no se puede ir por delante del directo
-            if (catchUp <= 0) return
-            pl.playbackParameters = PlaybackParameters(2f)
-            h.postDelayed({ pl.playbackParameters = PlaybackParameters.DEFAULT }, catchUp.toLong())
-            delayMs -= catchUp; return
+            delayMs += d
         }
-        delayMs += d
     }
 
     fun setPaused(paused: Boolean) { if (paused) { h.removeCallbacksAndMessages(null); p?.playWhenReady = false } else p?.playWhenReady = true }
