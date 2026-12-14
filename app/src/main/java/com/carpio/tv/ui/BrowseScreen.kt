@@ -489,6 +489,9 @@ fun PlayerOptionsDialog(
         icon = { Icon(Icons.Default.Settings, null) },
         title = { Text("Opciones de reproducción") },
         text = {
+            // Sin oscurecer el fondo: se ve el canal mientras se navega
+            val view = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f) }
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (sec != null) TextButton({ sec = null }, Modifier.tvFocus(), colors = whiteBtn()) { Text("‹  Atrás") }
                 when (sec) {
@@ -548,7 +551,7 @@ fun PlayerOptionsDialog(
             Button({ if (v != ctl.bufferSeconds) onBuffer(v); close() }, Modifier.tvFocus()) { Text("Aplicar") }
         },
         dismissButton = { TextButton(close, Modifier.tvFocus(), colors = whiteBtn()) { Text("Cancelar") } },
-        containerColor = Color(0xFF1C1F27), iconContentColor = Accent,
+        containerColor = Color(0xB31C1F27), iconContentColor = Accent,
         titleContentColor = Color.White, textContentColor = Color(0xFFDDDDDD)
     )
 }
@@ -633,18 +636,16 @@ fun RadioSection(ctl: PlayerController) {
         Switch(r.on, { ctl.useRadio(it, com.carpio.tv.data.Prefs.DEFAULT_RADIO, prefs.radioDelayMs) }, Modifier.tvFocus())
     }
     Text("Desfase: ${fmtSecs(ms)} s  (positivo = retrasa, negativo = adelanta)", style = MaterialTheme.typography.bodySmall)
-    Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        listOf(-5000 to "−5", -1000 to "−1", -100 to "−0,1", 100 to "+0,1", 1000 to "+1", 5000 to "+5").forEach { (d, t) ->
-            OutlinedButton({ apply(ms + d) }, Modifier.tvFocus(), colors = whiteBtn(),
-                contentPadding = PaddingValues(horizontal = 8.dp)) { Text(t) }
-        }
-        TextButton({ apply(0) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("0") }
-    }
-    if (!app.isTv) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(secs, { secs = it.filter { c -> c.isDigit() || c in "-.," } }, Modifier.width(120.dp),
+    // Flechas para bajar/subir de 0,5 en 0,5 s y casilla para escribirlo a mano
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        OutlinedButton({ apply(ms - 500) }, Modifier.tvFocus(), colors = whiteBtn()) { Icon(Icons.Default.KeyboardArrowDown, "Bajar") }
+        OutlinedTextField(secs, { secs = it.filter { c -> c.isDigit() || c in "-.," } }, Modifier.width(110.dp),
             singleLine = true, label = { Text("Segundos") })
-        Button({ apply(((secs.replace(',', '.').toFloatOrNull() ?: 0f) * 1000).toInt()) }) { Text("Aplicar") }
+        OutlinedButton({ apply(ms + 500) }, Modifier.tvFocus(), colors = whiteBtn()) { Icon(Icons.Default.KeyboardArrowUp, "Subir") }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Button({ apply(((secs.replace(',', '.').toFloatOrNull() ?: 0f) * 1000).toInt()) }, Modifier.tvFocus()) { Text("Aplicar lo escrito") }
+        TextButton({ apply(0) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("Poner a 0") }
     }
     if (r.on && r.delayMs != ms) Text("Aplicado: ${fmtSecs(r.delayMs)} s (límite de la emisora)", style = MaterialTheme.typography.bodySmall)
 }
