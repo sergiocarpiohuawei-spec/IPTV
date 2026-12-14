@@ -480,6 +480,8 @@ fun PlayerOptionsDialog(
     close: () -> Unit
 ) {
     var asp by remember { mutableStateOf(aspect) }
+    var sec by remember { mutableStateOf<String?>(null) }
+    val first = remember { androidx.compose.ui.focus.FocusRequester() }
     var v by remember { mutableIntStateOf(ctl.bufferSeconds) }
     fun set(x: Int) { v = x.coerceIn(1, 60) }
     AlertDialog(
@@ -488,6 +490,27 @@ fun PlayerOptionsDialog(
         title = { Text("Opciones de reproducción") },
         text = {
             Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (sec != null) TextButton({ sec = null }, Modifier.tvFocus(), colors = whiteBtn()) { Text("‹  Atrás") }
+                when (sec) {
+                    null -> {
+                        val items = buildList {
+                            add("Buffer" to "${v} s")
+                            if (asp != null && aspectNames.isNotEmpty()) add("Imagen" to aspectNames.getOrElse(asp ?: 0) { "" })
+                            add("Audio" to "Pistas del canal")
+                            add("Radio" to if (ctl.radio.on) "Onda Cero activa" else "Onda Cero")
+                        }
+                        items.forEachIndexed { i, (t, sub) ->
+                            ListItem(
+                                headlineContent = { Text(t, color = Color.White) },
+                                supportingContent = { Text(sub, color = Color.Gray) },
+                                trailingContent = { Text("›", color = Color.White, fontSize = 22.sp) },
+                                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                                modifier = Modifier.let { if (i == 0) it.focusRequester(first) else it }.tvFocus().clickable { sec = t }
+                            )
+                        }
+                        LaunchedEffect(Unit) { kotlinx.coroutines.delay(100); runCatching { first.requestFocus() } }
+                    }
+                    "Buffer" -> {
                 Text("Buffer: $v segundos", style = MaterialTheme.typography.titleMedium)
                 Text("Más buffer = menos cortes, pero tarda más en arrancar.", style = MaterialTheme.typography.bodySmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -501,8 +524,9 @@ fun PlayerOptionsDialog(
                             colors = whiteBtn()) { Text("${x}s") }
                     }
                 }
+                    }
+                    "Imagen" -> {
                 if (asp != null && aspectNames.isNotEmpty()) {
-                    HorizontalDivider(Modifier.padding(vertical = 4.dp))
                     Text("Relación de aspecto", style = MaterialTheme.typography.titleMedium)
                     // Una sola fila: abajo salta a la siguiente sección, derecha/izquierda cambia de modo
                     Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()),
@@ -514,8 +538,10 @@ fun PlayerOptionsDialog(
                         }
                     }
                 }
-                AudioTrackSection(ctl)
-                RadioSection(ctl)
+                    }
+                    "Audio" -> AudioTrackSection(ctl)
+                    "Radio" -> RadioSection(ctl)
+                }
             }
         },
         confirmButton = {
@@ -534,7 +560,6 @@ private fun whiteBtn() = ButtonDefaults.textButtonColors(contentColor = Color.Wh
 @Composable
 private fun AudioTrackSection(ctl: PlayerController) {
     var tracks by remember { mutableStateOf(ctl.audioTracks()) }
-    HorizontalDivider(Modifier.padding(vertical = 4.dp))
     Text("Pista de audio", style = MaterialTheme.typography.titleMedium)
     if (tracks.isEmpty()) Text("Este canal no tiene pistas de audio reconocibles.", style = MaterialTheme.typography.bodySmall)
     else if (tracks.size == 1) Text("Solo hay una: ${tracks[0].label}", style = MaterialTheme.typography.bodySmall)
@@ -603,7 +628,6 @@ fun RadioSection(ctl: PlayerController) {
     var ms by remember { mutableIntStateOf(prefs.radioDelayMs) }
     var secs by remember { mutableStateOf(fmtSecs(ms)) }
     fun apply(x: Int) { ms = x; secs = fmtSecs(x); prefs.radioDelayMs = x; r.setDelay(x) }
-    HorizontalDivider(Modifier.padding(vertical = 4.dp))
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("Audio de Onda Cero (radio)", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Switch(r.on, { ctl.useRadio(it, com.carpio.tv.data.Prefs.DEFAULT_RADIO, prefs.radioDelayMs) }, Modifier.tvFocus())

@@ -41,12 +41,17 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip.value = isInPictureInPictureMode
+        // Ventana flotante cerrada (X o arrastrada fuera): cerrar la app
+        if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) closeApp()
     }
+
+    private fun closeApp() { stopPlayback?.invoke(); finishAndRemoveTask() }
 
     /** Si la app queda en segundo plano sin ventana flotante (o se cierra la flotante), se para el canal. */
     override fun onStop() {
         super.onStop()
         val app = application as App
-        if (!isInPictureInPictureMode && !app.isTv) stopPlayback?.invoke()
+        if (app.isTv) return
+        if (isInPictureInPictureMode) closeApp() else stopPlayback?.invoke()
     }
 }
