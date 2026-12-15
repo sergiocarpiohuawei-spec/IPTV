@@ -139,7 +139,11 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     }
 
     playing?.let { (list, start) ->
-        VodPlayer(act, app, list, start, resumeAt) { playing = null }
+        VodPlayer(act, app, list, start, resumeAt) {
+            // Pelis: al salir se vuelve al listado (no a la ficha); series: a sus episodios
+            if (list.firstOrNull()?.seriesKey.isNullOrEmpty()) detail = null
+            playing = null
+        }
         return
     }
     series?.let { s -> playlist?.let { p -> SeriesScreen(app, p, s, prog, onPlay = { l, i, pos -> resumeAt = pos; playing = l to i }) { series = null }; return } }
@@ -357,19 +361,20 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
 fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, startPos: Long, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var index by remember { mutableIntStateOf(start) }
-    var bufSec by remember { mutableIntStateOf(app.prefs.bufferSeconds) }
-    fun build(sec: Int): ExoPlayer {
-        // Pelis: arranca con hasta 10 s y sigue cargando (también en pausa) hasta el buffer elegido (mín. 30 s)
-        val maxMs = maxOf(30, sec) * 1000
-        val startMs = minOf(10, sec) * 1000
+    val net = remember { NetStats() }
+    fun build(): ExoPlayer {
+        // Pelis y series: arranca con 5 s y sigue cargando (también en pausa) hasta 60 s
+        val maxMs = 60_000
+        val startMs = 5_000
         return ExoPlayer.Builder(act, DefaultRenderersFactory(act).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true))
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(maxMs, maxMs, startMs, startMs).build())
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http).setUserAgent(USER_AGENT)))
-            .build()
+            .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(act,
+                OkHttpDataSource.Factory(http).setUserAgent(USER_AGENT)).setTransferListener(net)))
+            .build().also { it.addAnalyticsListener(net) }
     }
-    var player by remember { mutableStateOf(build(bufSec)) }
+    val player = remember { build() }
     var err by remember { mutableStateOf<String?>(null) }
     var paused by remember { mutableStateOf(false) }
     var pos by remember { mutableLongStateOf(0L) }
@@ -377,8 +382,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     var buffered by remember { mutableLongStateOf(0L) }
     var controls by remember { mutableStateOf(true) }
     var touch by remember { mutableIntStateOf(0) }
-    var opts by remember { mutableStateOf(false) }
-    var sel by remember { mutableIntStateOf(1) } // 0 −10 s, 1 pausa, 2 +10 s, 3 opciones
+    var sel by remember { mutableIntStateOf(1) } // 0 −10 s, 1 pausa, 2 +30 s, 3 info
 
     fun progressOf(item: PlayItem, ended: Boolean): Progress {
         val d = player.duration.takeIf { it > 0 } ?: 0
@@ -406,17 +410,10 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     }
     fun togglePause() { paused = !paused; player.playWhenReady = !paused; touch++ }
     fun seek(d: Long) { player.seekTo((player.currentPosition + d).coerceIn(0, maxOf(0, player.duration))); touch++ }
-    fun setBuffer(sec: Int) {
-        if (sec == bufSec) return
-        bufSec = sec; app.prefs.bufferSeconds = sec
-        // Rehace el reproductor con el nuevo buffer y sigue en el mismo punto
-        val at = player.currentPosition
-        player.removeListener(listener); player.release()
-        player = build(sec).also { it.addListener(listener) }
-        load(index, at)
-    }
     DisposableEffect(Unit) {
         act.playing = true
+        // Al salir de la app sin ventana flotante: pausa
+        act.stopPlayback = { paused = true; player.playWhenReady = false }
         player.addListener(listener)
         load(index, startPos)
         if (!app.isTv) act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
@@ -424,8 +421,8 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
             val pr = if (player.playbackState != Player.STATE_ENDED) progressOf(list[index], false) else null
             @kotlin.OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
             kotlinx.coroutines.GlobalScope.launch { pr?.let { app.db.progress().put(it) } }
-            player.removeListener(listener); player.release()
-            act.playing = false
+            player.removeListener(listener); player.release(); net.release()
+            act.playing = false; act.stopPlayback = null
             if (!app.isTv) act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
@@ -434,13 +431,16 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     // Tiempo, duración y cargado
     LaunchedEffect(player) { while (true) { pos = player.currentPosition; dur = player.duration.coerceAtLeast(0); buffered = player.bufferedPosition; delay(500) } }
     // Los controles se ocultan a los 5 s (no en pausa)
-    LaunchedEffect(controls, touch, paused) { if (controls && !paused && !opts) { delay(5_000); controls = false } }
-    if (opts) VodOptionsDialog(bufSec, { setBuffer(it) }) { opts = false; touch++ }
-    BackHandler { if (controls && !paused) controls = false else close() }
+    LaunchedEffect(controls, touch, paused) { if (controls && !paused) { delay(5_000); controls = false } }
+    val pip by act.inPip
+    var info by remember { mutableStateOf(false) }
+    var infoTxt by remember { mutableStateOf("") }
+    LaunchedEffect(info) { while (info) { infoTxt = vodTech(player, net, list[index].url); delay(1000) } }
+    BackHandler { close() }
 
     val focus = remember { FocusRequester() }
-    LaunchedEffect(opts) { if (!opts) { delay(150); runCatching { focus.requestFocus() } } }
-    fun act(i: Int) = when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); else -> { opts = true } }
+    LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
+    fun act(i: Int) = when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); else -> { info = !info; touch++ } }
     Box(
         Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).focusable()
             .onKeyEvent { e ->
@@ -454,7 +454,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                     android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); true }
                     android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> { seek(-10_000); true }
                     android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seek(30_000); true }
-                    android.view.KeyEvent.KEYCODE_MENU -> { opts = true; true }
+                    android.view.KeyEvent.KEYCODE_MENU, android.view.KeyEvent.KEYCODE_INFO -> { info = !info; true }
                     android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> true
                     else -> false
                 }
@@ -469,9 +469,11 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
             modifier = Modifier.fillMaxSize()
         )
         err?.let { Text(it, Modifier.align(Alignment.Center).background(Color(0xCC1C1F27)).padding(16.dp), color = Color.White) }
-        if (paused) Text("⏸  En pausa · cargado ${(buffered - pos).coerceAtLeast(0) / 1000} s", Modifier.align(Alignment.Center)
+        if (info && !pip) Text(infoTxt, Modifier.align(Alignment.TopEnd).padding(top = 56.dp, end = 12.dp)
+            .background(Color(0xCC000000), RoundedCornerShape(8.dp)).padding(12.dp), color = Color.White, fontSize = 13.sp)
+        if (paused && !pip) Text("⏸  En pausa · cargado ${(buffered - pos).coerceAtLeast(0) / 1000} s", Modifier.align(Alignment.Center)
             .background(Color(0xCC1C1F27), RoundedCornerShape(8.dp)).padding(16.dp), color = Color.White, fontSize = 18.sp)
-        if (controls) {
+        if (controls && !pip) {
             Text(list[index].title, Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x88000000)).padding(16.dp),
                 color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xAA000000)).padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -491,7 +493,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${fmtTime(pos)} / ${fmtTime(dur)}   ·   cargado ${(buffered - pos).coerceAtLeast(0) / 1000} s", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    listOf(Icons.Default.Replay10, if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, Icons.Default.Forward30, Icons.Default.Settings)
+                    listOf(Icons.Default.Replay10, if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, Icons.Default.Forward30, Icons.Default.Info)
                         .forEachIndexed { i, ic ->
                             val on = app.isTv && sel == i
                             FilledIconButton({ sel = i; act(i) }, Modifier.padding(start = 10.dp).size(52.dp),
@@ -506,34 +508,18 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     }
 }
 
-@Composable
-private fun VodOptionsDialog(buf: Int, onBuffer: (Int) -> Unit, close: () -> Unit) {
-    var v by remember { mutableIntStateOf(buf) }
-    fun set(x: Int) { v = x.coerceIn(5, 300) }
-    AlertDialog(
-        onDismissRequest = close,
-        icon = { Icon(Icons.Default.Settings, null) },
-        title = { Text("Buffer") },
-        text = {
-            val view = androidx.compose.ui.platform.LocalView.current
-            LaunchedEffect(Unit) { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f) }
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("$v segundos", style = MaterialTheme.typography.titleLarge, color = Color.White)
-                Text("Cuánto vídeo se descarga por adelantado. En pausa se sigue cargando.", style = MaterialTheme.typography.bodySmall)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ set(v - 10) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("−10") }
-                    OutlinedButton({ set(v + 10) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("+10") }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf(30, 60, 120, 300).forEach { x ->
-                        TextButton({ set(x) }, Modifier.tvFocus().background(if (v == x) Accent.copy(alpha = 0.25f) else Color.Transparent, RoundedCornerShape(8.dp)),
-                            colors = whiteBtn()) { Text(if (x >= 60) "${x / 60} min" else "${x}s") }
-                    }
-                }
-            }
-        },
-        confirmButton = { Button({ onBuffer(v); close() }, Modifier.tvFocus()) { Text("OK") } },
-        dismissButton = { TextButton(close, Modifier.tvFocus(), colors = whiteBtn()) { Text("Cancelar") } },
-        containerColor = Color(0xB31C1F27), iconContentColor = Accent, titleContentColor = Color.White, textContentColor = Color(0xFFDDDDDD)
-    )
+/** Bloque de información técnica (como en TV en directo). */
+@OptIn(UnstableApi::class)
+private fun vodTech(p: ExoPlayer, net: NetStats, url: String): String {
+    fun codec(m: String?) = m?.substringAfter('/')?.uppercase() ?: "?"
+    val v = p.videoFormat; val a = p.audioFormat
+    val sb = StringBuilder()
+    sb.append(if (v != null) "Vídeo: ${v.width}×${v.height} ${codec(v.sampleMimeType)}" +
+        (if (v.frameRate > 0) " ${"%.0f".format(v.frameRate)} fps" else "") + (if (v.bitrate > 0) " · ${v.bitrate / 1000} kbps" else "") else "Vídeo: —")
+    sb.append("\n").append(if (a != null) "Audio: ${codec(a.sampleMimeType)} ${a.channelCount} canales" + (a.language?.let { " · $it" } ?: "") else "Audio: —")
+    val buf = (p.bufferedPosition - p.currentPosition).coerceAtLeast(0) / 1000.0
+    sb.append("\nBuffer: ${"%.1f".format(buf)} s de 60 s")
+    net.tick(url)
+    sb.append("\n").append(net.summary())
+    return sb.toString()
 }
