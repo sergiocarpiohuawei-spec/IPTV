@@ -1,8 +1,13 @@
 {
- "versionCode": 59,
- "versionName": "1.24",
- "notes": "Al salir de una peli, serie o episodio se vuelve al mismo sitio de la lista, con esa marcada",
+ "versionCode": 60,
+ "versionName": "1.25",
+ "notes": "Pelis/series con formato no reconocido: se prueban otros formatos automáticamente",
  "history": [
+  {
+   "code": 60,
+   "name": "1.25",
+   "notes": "Pelis/series con formato no reconocido: se prueban otros formatos automáticamente"
+  },
   {
    "code": 59,
    "name": "1.24",

@@ -506,9 +506,25 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
         val watched = ended || (d > 0 && p > d * 0.92)
         return Progress(item.url, if (watched) 0 else p, d, watched, System.currentTimeMillis(), item.title, item.poster, item.seriesKey)
     }
-    fun load(i: Int, at: Long) {
-        err = null
-        player.setMediaItem(MediaItem.fromUri(list[i].url), at)
+    // Si el formato no se reconoce se prueban alternativas: forzar HLS, o pedir el mismo vídeo como .ts/.m3u8/.mp4/.mkv
+    var variant by remember { mutableIntStateOf(0) }
+    fun variants(url: String): List<MediaItem> {
+        val base = url.substringBeforeLast('.')
+        val hls = androidx.media3.common.MimeTypes.APPLICATION_M3U8
+        return listOf(
+            MediaItem.fromUri(url),
+            MediaItem.Builder().setUri(url).setMimeType(hls).build(),
+            MediaItem.fromUri("$base.ts"),
+            MediaItem.Builder().setUri("$base.m3u8").setMimeType(hls).build(),
+            MediaItem.fromUri("$base.mp4"),
+            MediaItem.fromUri("$base.mkv"),
+        ).distinctBy { it.localConfiguration?.uri.toString() + it.localConfiguration?.mimeType }
+    }
+    var startAt by remember { mutableLongStateOf(0L) }
+    fun load(i: Int, at: Long, v: Int = 0) {
+        err = null; variant = v
+        if (v == 0) startAt = at
+        player.setMediaItem(variants(list[i].url)[v], at)
         player.prepare(); player.playWhenReady = !paused
     }
     val listener = remember {
@@ -521,7 +537,19 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                     else close()
                 }
             }
-            override fun onPlayerError(error: androidx.media3.common.PlaybackException) { err = "No se puede reproducir: ${error.errorCodeName}" }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                val c = error.errorCode
+                val formatErr = c == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
+                    c == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                    c == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
+                    c == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                val n = variants(list[index].url).size
+                if (formatErr && variant + 1 < n) {
+                    err = "Probando otro formato… (${variant + 2} de $n)"
+                    load(index, startAt, variant + 1)
+                } else err = if (formatErr) "No se puede reproducir: el servidor envía este vídeo en un formato no compatible (p. ej. AVI o WMV)."
+                    else "No se puede reproducir: ${error.errorCodeName}"
+            }
         }
     }
     fun togglePause() { paused = !paused; player.playWhenReady = !paused; touch++ }
