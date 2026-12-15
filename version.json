@@ -1,8 +1,13 @@
 {
- "versionCode": 50,
- "versionName": "1.15",
- "notes": "Las novedades de actualización acumulan todos los cambios desde tu versión",
+ "versionCode": 51,
+ "versionName": "1.16",
+ "notes": "Atrás del mando sale de la reproducción de pelis y series",
  "history": [
+  {
+   "code": 51,
+   "name": "1.16",
+   "notes": "Atrás del mando sale de la reproducción de pelis y series"
+  },
   {
    "code": 50,
    "name": "1.15",

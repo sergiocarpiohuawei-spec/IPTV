@@ -442,7 +442,14 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
     fun act(i: Int) = when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); else -> { info = !info; touch++ } }
     Box(
-        Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).focusable()
+        Modifier.fillMaxSize().background(Color.Black)
+            // Atrás del mando: salir siempre de la reproducción (se gestiona aquí, antes que nada)
+            .onPreviewKeyEvent { e ->
+                if (e.nativeKeyEvent.keyCode != android.view.KeyEvent.KEYCODE_BACK) return@onPreviewKeyEvent false
+                if (e.type == KeyEventType.KeyUp) close()
+                true
+            }
+            .focusRequester(focus).focusable()
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
                 val wasHidden = !controls
