@@ -314,7 +314,12 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
     val scope = rememberCoroutineScope()
     var data by remember { mutableStateOf<Repo.SeriesData?>(null) }
     var err by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(s) { runCatching { app.repo.seriesInfo(p, s) }.onSuccess { data = it }.onFailure { err = "No se pudo cargar: ${it.message}" } }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(s, attempt) {
+        err = null
+        runCatching { app.repo.seriesInfo(p, s) }.onSuccess { data = it; if (it.episodes.isEmpty()) err = "Esta serie no tiene episodios en el servidor." }
+            .onFailure { err = "No se pudo cargar: ${it.message}" }
+    }
     val key = "${p.id}:${s.url}"
     val eps = data?.episodes ?: emptyList()
     val seasons = remember(eps) { eps.map { it.season }.distinct() }
@@ -334,7 +339,10 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
             Text(s.name, color = Color.White, fontSize = 22.sp, maxLines = 2)
             data?.info?.plot?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color(0xFFDDDDDD), fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
             if (data == null && err == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
-            err?.let { Text(it, color = Accent) }
+            err?.let {
+                Text(it, color = Accent)
+                OutlinedButton({ data = null; attempt++ }, Modifier.tvFocus().focusRequester(first), colors = whiteBtn()) { Text("Reintentar") }
+            }
             if (seasons.size > 1) LazyRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 items(seasons) { n ->
                     FilterChip(season == n, { season = n }, { Text("Temporada $n") }, Modifier.tvFocus(),

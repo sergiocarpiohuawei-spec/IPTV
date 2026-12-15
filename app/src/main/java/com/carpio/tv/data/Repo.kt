@@ -1,5 +1,6 @@
 package com.carpio.tv.data
 
+import androidx.room.withTransaction
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -191,10 +192,10 @@ class Repo(private val db: AppDb) {
         val b = base(p)
         val auth = "username=${enc(p.username)}&password=${enc(p.password)}"
         val (catAction, listAction) = if (kind == "movie") "get_vod_categories" to "get_vod_streams" else "get_series_categories" to "get_series"
-        val cats = JSONArray(getText("$b/player_api.php?$auth&action=$catAction"))
+        val cats = JSONArray(retry { getText("$b/player_api.php?$auth&action=$catAction") })
         val catNames = HashMap<String, String>(); val order = HashMap<String, Int>()
         for (i in 0 until cats.length()) { val c = cats.getJSONObject(i); catNames[c.optString("category_id")] = c.optString("category_name"); order[c.optString("category_id")] = i }
-        val arr = JSONArray(getText("$b/player_api.php?$auth&action=$listAction"))
+        val arr = JSONArray(retry { getText("$b/player_api.php?$auth&action=$listAction") })
         val items = (0 until arr.length()).map { arr.getJSONObject(it) }
             .sortedWith(compareBy({ order[it.optString("category_id")] ?: Int.MAX_VALUE }, { it.optInt("num") }))
         val out = ArrayList<Vod>(items.size)
@@ -209,8 +210,11 @@ class Repo(private val db: AppDb) {
                 rating = o.optString("rating").takeIf { it != "0" && it != "null" } ?: "",
                 year = (o.optString("releaseDate").ifBlank { o.optString("release_date") }).take(4), idx = i)
         }
-        db.vod().clear(p0.id, listOf(kind))
-        out.chunked(2000).forEach { db.vod().insertAll(it) }
+        // Borrar e insertar de una vez: la pantalla nunca ve la lista vacía a medias
+        db.withTransaction {
+            db.vod().clear(p0.id, listOf(kind))
+            out.chunked(2000).forEach { db.vod().insertAll(it) }
+        }
         true
     }
 
@@ -238,21 +242,35 @@ class Repo(private val db: AppDb) {
             return@withContext SeriesData(null, eps.map { Episode(it.season, it.episode, it.name, it.url, it.poster) })
         }
         val b = base(p)
-        val j = JSONObject(getText("$b/player_api.php?username=${enc(p.username)}&password=${enc(p.password)}&action=get_series_info&series_id=${v.url}"))
+        val j = JSONObject(retry { getText("$b/player_api.php?username=${enc(p.username)}&password=${enc(p.password)}&action=get_series_info&series_id=${v.url}") })
         val i = j.optJSONObject("info") ?: JSONObject()
         val info = VodInfo(i.optString("plot"), i.optString("genre"), "", i.optString("cast"))
         val eps = ArrayList<Episode>()
-        val e = j.optJSONObject("episodes")
-        e?.keys()?.forEach { k ->
-            val arr = e.optJSONArray(k) ?: return@forEach
+        // Según el servidor, "episodes" es {"1":[...],"2":[...]} o [[...],[...]]
+        val groups = ArrayList<Pair<String, JSONArray>>()
+        j.optJSONObject("episodes")?.let { e -> e.keys().forEach { k -> e.optJSONArray(k)?.let { groups += k to it } } }
+        j.optJSONArray("episodes")?.let { e -> for (g in 0 until e.length()) {
+            val x = e.opt(g)
+            if (x is JSONArray) groups += "${g + 1}" to x else if (x is JSONObject) groups += "${x.optInt("season", 1)}" to JSONArray().put(x)
+        } }
+        groups.forEach { (k, arr) ->
             for (x in 0 until arr.length()) {
-                val o = arr.getJSONObject(x)
+                val o = arr.optJSONObject(x) ?: continue
                 eps += Episode(o.optInt("season", k.toIntOrNull() ?: 0), o.optInt("episode_num"), o.optString("title"),
                     "$b/series/${p.username}/${p.password}/${o.optString("id")}.${o.optString("container_extension", "mp4")}",
                     o.optJSONObject("info")?.optString("movie_image")?.ifBlank { null })
             }
         }
         SeriesData(info, eps.sortedWith(compareBy({ it.season }, { it.num })))
+    }
+
+    /** Hasta 3 intentos (los servidores IPTV fallan a menudo con peticiones grandes). */
+    private fun <T> retry(block: () -> T): T {
+        var last: Throwable? = null
+        repeat(3) { n ->
+            try { return block() } catch (e: Throwable) { last = e; Thread.sleep(800L * (n + 1)) }
+        }
+        throw last!!
     }
 
     private fun attr(line: String, key: String): String? {

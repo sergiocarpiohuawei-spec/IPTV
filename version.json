@@ -1,8 +1,13 @@
 {
- "versionCode": 52,
- "versionName": "1.17",
- "notes": "Continuar viendo con título a la derecha y aspa para quitar; sin puntuación en listados; títulos más pequeños en TV",
+ "versionCode": 53,
+ "versionName": "1.18",
+ "notes": "Series más fiables: reintentos, carga sin vaciar la lista, otro formato de episodios y botón Reintentar",
  "history": [
+  {
+   "code": 53,
+   "name": "1.18",
+   "notes": "Series más fiables: reintentos, carga sin vaciar la lista, otro formato de episodios y botón Reintentar"
+  },
   {
    "code": 52,
    "name": "1.17",
