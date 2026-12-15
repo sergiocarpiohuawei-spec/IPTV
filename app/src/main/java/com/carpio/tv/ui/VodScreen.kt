@@ -5,6 +5,8 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -54,7 +56,7 @@ fun HomeScreen(app: App, id: Long, go: (Screen) -> Unit, back: () -> Unit) {
     LaunchedEffect(id) { name = app.db.playlists().get(id)?.name ?: "" }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(100); runCatching { first.requestFocus() } }
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
             AppBrand()
@@ -121,7 +123,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     val prog = remember(progress) { progress.associateBy { it.url } }
     val dbKind = if (kind == "movie") "movie" else if (xtream) "series" else "episode"
     val cats by remember(dbKind) { dao.categories(id, dbKind) }.collectAsState(emptyList())
-    val items by remember(dbKind, category, query) {
+    val itemsRaw by remember(dbKind, category, query) {
         when {
             query.isNotBlank() -> if (dbKind == "episode") dao.m3uSeriesSearch(id, query) else dao.search(id, dbKind, query)
             category == null -> kotlinx.coroutines.flow.flowOf(emptyList())
@@ -129,6 +131,8 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
             else -> dao.inCategory(id, dbKind, category!!)
         }
     }.collectAsState(emptyList())
+    // De más moderna a más antigua por el año (del nombre "(2019)" o del dato de la lista); sin año, al final en el orden de la lista
+    val items = remember(itemsRaw) { itemsRaw.sortedByDescending { yearOf(it) ?: Int.MIN_VALUE } }
     val cont = remember(progress, kind) {
         progress.filter { !it.watched && it.positionMs > 0 && (if (kind == "movie") it.seriesKey.isEmpty() else it.seriesKey.isNotEmpty()) }
             .sortedByDescending { it.updated }
@@ -235,6 +239,10 @@ private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: 
     }
 }
 
+private val yearRx = Regex("""\((19\d{2}|20\d{2})\)""")
+private fun yearOf(v: Vod): Int? = yearRx.findAll(v.name).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
+    ?: v.year.take(4).toIntOrNull()?.takeIf { it in 1900..2100 }
+
 private fun fmtTime(ms: Long): String {
     val s = ms / 1000
     return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
@@ -248,7 +256,7 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, onPlay: (L
     LaunchedEffect(v) { info = app.repo.movieInfo(p, v) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(100); runCatching { first.requestFocus() } }
-    Row(Modifier.fillMaxSize().padding(24.dp)) {
+    Row(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp)) {
         Box(Modifier.width(if (app.isTv) 220.dp else 130.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF22252D))) {
             if (v.poster != null) AsyncImage(v.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         }
@@ -290,7 +298,7 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
     val all = remember(eps) { eps.map { PlayItem("${s.name} · T${it.season}E${it.num} ${it.title}".trim(), it.url, it.image ?: s.poster, key) } }
     val first = remember { FocusRequester() }
     LaunchedEffect(data) { if (data != null) { delay(100); runCatching { first.requestFocus() } } }
-    Row(Modifier.fillMaxSize().padding(16.dp)) {
+    Row(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
         Column(Modifier.width(if (app.isTv) 220.dp else 110.dp)) {
             IconButton(close, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
             Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF22252D))) {
@@ -343,37 +351,51 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
     }
 }
 
-/** Reproductor de pelis/episodios: barra de avance, guarda la posición y pasa al siguiente episodio. */
+/** Reproductor de pelis/episodios: controles propios, buffer ajustable, guarda la posición y pasa al siguiente episodio. */
 @OptIn(UnstableApi::class)
 @Composable
 fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, startPos: Long, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     var index by remember { mutableIntStateOf(start) }
-    val player = remember {
-        ExoPlayer.Builder(act, DefaultRenderersFactory(act).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+    var bufSec by remember { mutableIntStateOf(app.prefs.bufferSeconds) }
+    fun build(sec: Int): ExoPlayer {
+        // Pelis: arranca con hasta 10 s y sigue cargando (también en pausa) hasta el buffer elegido (mín. 30 s)
+        val maxMs = maxOf(30, sec) * 1000
+        val startMs = minOf(10, sec) * 1000
+        return ExoPlayer.Builder(act, DefaultRenderersFactory(act).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
             .setEnableDecoderFallback(true))
+            .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                .setBufferDurationsMs(maxMs, maxMs, startMs, startMs).build())
             .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http).setUserAgent(USER_AGENT)))
             .build()
     }
+    var player by remember { mutableStateOf(build(bufSec)) }
     var err by remember { mutableStateOf<String?>(null) }
+    var paused by remember { mutableStateOf(false) }
+    var pos by remember { mutableLongStateOf(0L) }
+    var dur by remember { mutableLongStateOf(0L) }
+    var buffered by remember { mutableLongStateOf(0L) }
+    var controls by remember { mutableStateOf(true) }
+    var touch by remember { mutableIntStateOf(0) }
+    var opts by remember { mutableStateOf(false) }
+    var sel by remember { mutableIntStateOf(1) } // 0 −10 s, 1 pausa, 2 +10 s, 3 opciones
 
-    suspend fun save(item: PlayItem, ended: Boolean = false) {
-        val dur = player.duration.takeIf { it > 0 } ?: 0
-        val pos = player.currentPosition
-        val watched = ended || (dur > 0 && pos > dur * 0.92)
-        app.db.progress().put(Progress(item.url, if (watched) 0 else pos, dur, watched, System.currentTimeMillis(), item.title, item.poster, item.seriesKey))
+    fun progressOf(item: PlayItem, ended: Boolean): Progress {
+        val d = player.duration.takeIf { it > 0 } ?: 0
+        val p = player.currentPosition
+        val watched = ended || (d > 0 && p > d * 0.92)
+        return Progress(item.url, if (watched) 0 else p, d, watched, System.currentTimeMillis(), item.title, item.poster, item.seriesKey)
     }
-    fun load(i: Int, pos: Long) {
+    fun load(i: Int, at: Long) {
         err = null
-        player.setMediaItem(MediaItem.fromUri(list[i].url), pos)
-        player.prepare(); player.playWhenReady = true
+        player.setMediaItem(MediaItem.fromUri(list[i].url), at)
+        player.prepare(); player.playWhenReady = !paused
     }
-    DisposableEffect(Unit) {
-        act.playing = true
-        val l = object : Player.Listener {
+    val listener = remember {
+        object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_ENDED) scope.launch {
-                    save(list[index], ended = true)
+                    app.db.progress().put(progressOf(list[index], true))
                     // Siguiente episodio automático
                     if (index + 1 < list.size) { index++; load(index, app.db.progress().get(list[index].url)?.takeIf { !it.watched }?.positionMs ?: 0) }
                     else close()
@@ -381,39 +403,137 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) { err = "No se puede reproducir: ${error.errorCodeName}" }
         }
-        player.addListener(l)
+    }
+    fun togglePause() { paused = !paused; player.playWhenReady = !paused; touch++ }
+    fun seek(d: Long) { player.seekTo((player.currentPosition + d).coerceIn(0, maxOf(0, player.duration))); touch++ }
+    fun setBuffer(sec: Int) {
+        if (sec == bufSec) return
+        bufSec = sec; app.prefs.bufferSeconds = sec
+        // Rehace el reproductor con el nuevo buffer y sigue en el mismo punto
+        val at = player.currentPosition
+        player.removeListener(listener); player.release()
+        player = build(sec).also { it.addListener(listener) }
+        load(index, at)
+    }
+    DisposableEffect(Unit) {
+        act.playing = true
+        player.addListener(listener)
         load(index, startPos)
         if (!app.isTv) act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
-            val item = list[index]
-            val dur = player.duration; val pos = player.currentPosition
+            val pr = if (player.playbackState != Player.STATE_ENDED) progressOf(list[index], false) else null
             @kotlin.OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-            kotlinx.coroutines.GlobalScope.launch {
-                val watched = dur > 0 && pos > dur * 0.92
-                if (player.playbackState != Player.STATE_ENDED)
-                    app.db.progress().put(Progress(item.url, if (watched) 0 else pos, dur.coerceAtLeast(0), watched, System.currentTimeMillis(), item.title, item.poster, item.seriesKey))
-            }
-            player.removeListener(l); player.release()
+            kotlinx.coroutines.GlobalScope.launch { pr?.let { app.db.progress().put(it) } }
+            player.removeListener(listener); player.release()
             act.playing = false
             if (!app.isTv) act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
     // Guarda la posición cada 10 s
-    LaunchedEffect(index) { while (true) { delay(10_000); if (player.isPlaying) save(list[index]) } }
-    BackHandler { close() }
+    LaunchedEffect(index) { while (true) { delay(10_000); if (player.isPlaying) app.db.progress().put(progressOf(list[index], false)) } }
+    // Tiempo, duración y cargado
+    LaunchedEffect(player) { while (true) { pos = player.currentPosition; dur = player.duration.coerceAtLeast(0); buffered = player.bufferedPosition; delay(500) } }
+    // Los controles se ocultan a los 5 s (no en pausa)
+    LaunchedEffect(controls, touch, paused) { if (controls && !paused && !opts) { delay(5_000); controls = false } }
+    if (opts) VodOptionsDialog(bufSec, { setBuffer(it) }) { opts = false; touch++ }
+    BackHandler { if (controls && !paused) controls = false else close() }
+
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(200); runCatching { focus.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    LaunchedEffect(opts) { if (!opts) { delay(150); runCatching { focus.requestFocus() } } }
+    fun act(i: Int) = when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); else -> { opts = true } }
+    Box(
+        Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).focusable()
+            .onKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                val wasHidden = !controls
+                controls = true; touch++
+                when (e.nativeKeyEvent.keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { if (wasHidden) seek(-10_000) else sel = (sel - 1).coerceAtLeast(0); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { if (wasHidden) seek(30_000) else sel = (sel + 1).coerceAtMost(3); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> { if (!wasHidden) act(sel); true }
+                    android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); true }
+                    android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> { seek(-10_000); true }
+                    android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seek(30_000); true }
+                    android.view.KeyEvent.KEYCODE_MENU -> { opts = true; true }
+                    android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> true
+                    else -> false
+                }
+            }
+            .clickable(interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, indication = null) {
+                controls = !controls; touch++
+            }
+    ) {
         AndroidView(
-            factory = { c -> PlayerView(c).apply {
-                this.player = player; useController = true; keepScreenOn = true
-                setShowNextButton(false); setShowPreviousButton(false)
-                setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
-                isFocusable = true; isFocusableInTouchMode = true
-            } },
-            modifier = Modifier.fillMaxSize().focusRequester(focus)
+            factory = { c -> PlayerView(c).apply { useController = false; keepScreenOn = true; setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS) } },
+            update = { it.player = player },
+            modifier = Modifier.fillMaxSize()
         )
-        Text(list[index].title, Modifier.align(Alignment.TopStart).padding(16.dp), color = Color.White.copy(alpha = 0.8f), fontSize = 14.sp)
         err?.let { Text(it, Modifier.align(Alignment.Center).background(Color(0xCC1C1F27)).padding(16.dp), color = Color.White) }
+        if (paused) Text("⏸  En pausa · cargado ${(buffered - pos).coerceAtLeast(0) / 1000} s", Modifier.align(Alignment.Center)
+            .background(Color(0xCC1C1F27), RoundedCornerShape(8.dp)).padding(16.dp), color = Color.White, fontSize = 18.sp)
+        if (controls) {
+            Text(list[index].title, Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x88000000)).padding(16.dp),
+                color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xAA000000)).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                // Barra de avance (en el móvil se arrastra); la parte clara es lo ya cargado
+                var dragging by remember { mutableStateOf<Float?>(null) }
+                Box(Modifier.fillMaxWidth()) {
+                    LinearProgressIndicator(progress = { if (dur > 0) (buffered.toFloat() / dur).coerceIn(0f, 1f) else 0f },
+                        modifier = Modifier.fillMaxWidth().align(Alignment.Center).height(3.dp), color = Color(0x88FFFFFF), trackColor = Color(0x33FFFFFF))
+                    Slider(
+                        value = dragging ?: if (dur > 0) pos.toFloat() / dur else 0f,
+                        onValueChange = { dragging = it; touch++ },
+                        onValueChangeFinished = { dragging?.let { player.seekTo((it * dur).toLong()) }; dragging = null },
+                        enabled = !app.isTv && dur > 0,
+                        colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color.Transparent,
+                            disabledThumbColor = Accent, disabledActiveTrackColor = Accent, disabledInactiveTrackColor = Color.Transparent)
+                    )
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("${fmtTime(pos)} / ${fmtTime(dur)}   ·   cargado ${(buffered - pos).coerceAtLeast(0) / 1000} s", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    listOf(Icons.Default.Replay10, if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, Icons.Default.Forward30, Icons.Default.Settings)
+                        .forEachIndexed { i, ic ->
+                            val on = app.isTv && sel == i
+                            FilledIconButton({ sel = i; act(i) }, Modifier.padding(start = 10.dp).size(52.dp),
+                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (on) Accent else Color(0xCC1C1F27), contentColor = Color.White)) {
+                                Icon(ic, null, Modifier.size(30.dp))
+                            }
+                        }
+                }
+                if (app.isTv) Text("◀ ▶ elegir botón · OK pulsar · ⏪ ⏩ del mando: −10 s / +30 s", color = Color.Gray, fontSize = 12.sp)
+            }
+        }
     }
+}
+
+@Composable
+private fun VodOptionsDialog(buf: Int, onBuffer: (Int) -> Unit, close: () -> Unit) {
+    var v by remember { mutableIntStateOf(buf) }
+    fun set(x: Int) { v = x.coerceIn(5, 300) }
+    AlertDialog(
+        onDismissRequest = close,
+        icon = { Icon(Icons.Default.Settings, null) },
+        title = { Text("Buffer") },
+        text = {
+            val view = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f) }
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("$v segundos", style = MaterialTheme.typography.titleLarge, color = Color.White)
+                Text("Cuánto vídeo se descarga por adelantado. En pausa se sigue cargando.", style = MaterialTheme.typography.bodySmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton({ set(v - 10) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("−10") }
+                    OutlinedButton({ set(v + 10) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("+10") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    listOf(30, 60, 120, 300).forEach { x ->
+                        TextButton({ set(x) }, Modifier.tvFocus().background(if (v == x) Accent.copy(alpha = 0.25f) else Color.Transparent, RoundedCornerShape(8.dp)),
+                            colors = whiteBtn()) { Text(if (x >= 60) "${x / 60} min" else "${x}s") }
+                    }
+                }
+            }
+        },
+        confirmButton = { Button({ onBuffer(v); close() }, Modifier.tvFocus()) { Text("OK") } },
+        dismissButton = { TextButton(close, Modifier.tvFocus(), colors = whiteBtn()) { Text("Cancelar") } },
+        containerColor = Color(0xB31C1F27), iconContentColor = Accent, titleContentColor = Color.White, textContentColor = Color(0xFFDDDDDD)
+    )
 }
