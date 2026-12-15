@@ -1,8 +1,13 @@
 {
- "versionCode": 53,
- "versionName": "1.18",
- "notes": "Series más fiables: reintentos, carga sin vaciar la lista, otro formato de episodios y botón Reintentar",
+ "versionCode": 54,
+ "versionName": "1.19",
+ "notes": "Botón de pista de audio en pelis y series",
  "history": [
+  {
+   "code": 54,
+   "name": "1.19",
+   "notes": "Botón de pista de audio en pelis y series"
+  },
   {
    "code": 53,
    "name": "1.18",

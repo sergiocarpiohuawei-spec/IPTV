@@ -411,7 +411,8 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     var buffered by remember { mutableLongStateOf(0L) }
     var controls by remember { mutableStateOf(true) }
     var touch by remember { mutableIntStateOf(0) }
-    var sel by remember { mutableIntStateOf(1) } // 0 −10 s, 1 pausa, 2 +30 s, 3 info
+    var sel by remember { mutableIntStateOf(1) } // 0 −10 s, 1 pausa, 2 +30 s, 3 audio, 4 info
+    var audio by remember { mutableStateOf(false) }
 
     fun progressOf(item: PlayItem, ended: Boolean): Progress {
         val d = player.duration.takeIf { it > 0 } ?: 0
@@ -469,7 +470,8 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
-    fun act(i: Int) = when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); else -> { info = !info; touch++ } }
+    fun act(i: Int) = when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); 3 -> { audio = true }; else -> { info = !info; touch++ } }
+    if (audio) AudioTrackDialog(player) { audio = false; touch++; scope.launch { delay(150); runCatching { focus.requestFocus() } } }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             // Atrás del mando: salir siempre de la reproducción (se gestiona aquí, antes que nada)
@@ -485,7 +487,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                 controls = true; touch++
                 when (e.nativeKeyEvent.keyCode) {
                     android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { if (wasHidden) seek(-10_000) else sel = (sel - 1).coerceAtLeast(0); true }
-                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { if (wasHidden) seek(30_000) else sel = (sel + 1).coerceAtMost(3); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { if (wasHidden) seek(30_000) else sel = (sel + 1).coerceAtMost(4); true }
                     android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> { if (!wasHidden) act(sel); true }
                     android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); true }
                     android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> { seek(-10_000); true }
@@ -529,7 +531,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${fmtTime(pos)} / ${fmtTime(dur)}   ·   cargado ${(buffered - pos).coerceAtLeast(0) / 1000} s", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    listOf(Icons.Default.Replay10, if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, Icons.Default.Forward30, Icons.Default.Info)
+                    listOf(Icons.Default.Replay10, if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, Icons.Default.Forward30, Icons.Default.Audiotrack, Icons.Default.Info)
                         .forEachIndexed { i, ic ->
                             val on = app.isTv && sel == i
                             FilledIconButton({ sel = i; act(i) }, Modifier.padding(start = 10.dp).size(52.dp),
@@ -558,4 +560,52 @@ private fun vodTech(p: ExoPlayer, net: NetStats, url: String): String {
     net.tick(url)
     sb.append("\n").append(net.summary())
     return sb.toString()
+}
+
+/** Elegir pista de audio (idiomas) de la peli o episodio. */
+@OptIn(UnstableApi::class)
+@Composable
+private fun AudioTrackDialog(player: ExoPlayer, close: () -> Unit) {
+    data class T(val group: androidx.media3.common.TrackGroup, val index: Int, val label: String, val selected: Boolean)
+    var tick by remember { mutableIntStateOf(0) }
+    val tracks = remember(tick) {
+        val out = ArrayList<T>()
+        player.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }.forEach { g ->
+            for (i in 0 until g.length) {
+                val f = g.getTrackFormat(i)
+                val lang = f.language?.let { java.util.Locale(it).getDisplayLanguage(java.util.Locale("es")).replaceFirstChar { c -> c.uppercase() } }
+                val codec = f.sampleMimeType?.substringAfter('/')?.uppercase()
+                val parts = listOfNotNull(f.label, lang, codec, if (f.channelCount > 0) "${f.channelCount} canales" else null)
+                out += T(g.mediaTrackGroup, i, parts.joinToString(" · ").ifBlank { "Pista ${out.size + 1}" }, g.isTrackSelected(i))
+            }
+        }
+        out
+    }
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
+    AlertDialog(
+        onDismissRequest = close,
+        icon = { Icon(Icons.Default.Audiotrack, null) },
+        title = { Text("Pista de audio") },
+        text = {
+            val view = androidx.compose.ui.platform.LocalView.current
+            LaunchedEffect(Unit) { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f) }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (tracks.isEmpty()) Text("Esta peli no tiene pistas de audio para elegir.")
+                val focusIdx = tracks.indexOfFirst { it.selected }.coerceAtLeast(0)
+                tracks.forEachIndexed { i, t ->
+                    Row(Modifier.fillMaxWidth().let { if (i == focusIdx) it.focusRequester(first) else it }.tvFocus().clickable {
+                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                            .setOverrideForType(androidx.media3.common.TrackSelectionOverride(t.group, t.index)).build()
+                        close()
+                    }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        RadioButton(t.selected, null, colors = RadioButtonDefaults.colors(selectedColor = Accent))
+                        Text(t.label, color = Color.White)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(close, Modifier.tvFocus(), colors = whiteBtn()) { Text("Cerrar") } },
+        containerColor = Color(0xB31C1F27), iconContentColor = Accent, titleContentColor = Color.White, textContentColor = Color(0xFFDDDDDD)
+    )
 }
