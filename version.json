@@ -1,8 +1,13 @@
 {
- "versionCode": 55,
- "versionName": "1.20",
- "notes": "Subtítulos en pelis y series; series cargan con hasta 10 intentos; nueva pantalla de serie con temporadas bajo la carátula y capítulos legibles",
+ "versionCode": 56,
+ "versionName": "1.21",
+ "notes": "Barra de avance con el mando en pelis y series; aspa de Continuar viendo accesible en TV",
  "history": [
+  {
+   "code": 56,
+   "name": "1.21",
+   "notes": "Barra de avance con el mando en pelis y series; aspa de Continuar viendo accesible en TV"
+  },
   {
    "code": 55,
    "name": "1.20",

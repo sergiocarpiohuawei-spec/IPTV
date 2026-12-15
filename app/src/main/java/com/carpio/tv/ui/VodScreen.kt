@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.*
@@ -236,19 +237,20 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
 @Composable
 private fun ContinueCard(pr: Progress, tv: Boolean, onRemove: () -> Unit, onClick: () -> Unit) {
     // Carátula a la izquierda, título a la derecha y aspa para quitarla de "Continuar viendo"
-    Box(Modifier.width(if (tv) 250.dp else 230.dp)) {
-        Row(Modifier.fillMaxWidth().tvFocus().clip(RoundedCornerShape(6.dp)).background(Color(0xFF1C1F27)).clickable(onClick = onClick).padding(4.dp)) {
+    Row(Modifier.width(if (tv) 270.dp else 250.dp)) {
+        Row(Modifier.weight(1f).tvFocus().clip(RoundedCornerShape(6.dp)).background(Color(0xFF1C1F27)).clickable(onClick = onClick).padding(4.dp)) {
             Box(Modifier.width(if (tv) 60.dp else 64.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)).background(Color(0xFF22252D))) {
                 if (pr.poster != null) AsyncImage(pr.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 if (pr.durationMs > 0) LinearProgressIndicator(progress = { (pr.positionMs.toFloat() / pr.durationMs).coerceIn(0f, 1f) },
                     modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp), color = Accent, trackColor = Color(0x66000000))
             }
-            Column(Modifier.padding(start = 8.dp, end = 28.dp)) {
+            Column(Modifier.padding(start = 8.dp, end = 4.dp)) {
                 Text(pr.title, color = Color.White, fontSize = if (tv) 11.sp else 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
                 Text(fmtTime(pr.positionMs) + if (pr.durationMs > 0) " / " + fmtTime(pr.durationMs) else "", color = Color.Gray, fontSize = 11.sp)
             }
         }
-        IconButton(onRemove, Modifier.align(Alignment.TopEnd).size(30.dp).tvFocus()) {
+        // Aspa al lado (no encima) para que con el mando se llegue con ▶
+        IconButton(onRemove, Modifier.size(34.dp).tvFocus()) {
             Icon(Icons.Default.Close, "Quitar de continuar viendo", Modifier.size(18.dp), tint = Color.White)
         }
     }
@@ -470,6 +472,8 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     var controls by remember { mutableStateOf(true) }
     var touch by remember { mutableIntStateOf(0) }
     var sel by remember { mutableIntStateOf(1) } // 0 −10 s, 1 pausa, 2 +30 s, 3 audio, 4 subtítulos, 5 info
+    // Mando: sel = -1 es la barra de avance; scrub = posición elegida antes de saltar
+    var scrub by remember { mutableStateOf<Long?>(null) }
     var audio by remember { mutableStateOf(false) }
     var subs by remember { mutableStateOf(false) }
 
@@ -530,6 +534,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
     fun act(i: Int) = when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); 3 -> { audio = true }; 4 -> { subs = true }; else -> { info = !info; touch++ } }
+    LaunchedEffect(scrub) { scrub?.let { delay(900); player.seekTo(it); scrub = null } }
     if (audio || subs) TrackDialog(player, if (audio) androidx.media3.common.C.TRACK_TYPE_AUDIO else androidx.media3.common.C.TRACK_TYPE_TEXT) {
         audio = false; subs = false; touch++; scope.launch { delay(150); runCatching { focus.requestFocus() } } }
     Box(
@@ -546,14 +551,29 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                 val wasHidden = !controls
                 controls = true; touch++
                 when (e.nativeKeyEvent.keyCode) {
-                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { if (wasHidden) seek(-10_000) else sel = (sel - 1).coerceAtLeast(0); true }
-                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { if (wasHidden) seek(30_000) else sel = (sel + 1).coerceAtMost(5); true }
-                    android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> { if (!wasHidden) act(sel); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT, android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                        val dir = if (e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT) -1 else 1
+                        when {
+                            wasHidden -> seek(if (dir < 0) -10_000 else 30_000)
+                            sel == -1 -> {
+                                // Barra: cada pulsación 10 s; manteniendo pulsado acelera (hasta 5 min por paso)
+                                val rep = e.nativeKeyEvent.repeatCount
+                                val step = (10_000L * (1 + rep / 3)).coerceAtMost(300_000L)
+                                scrub = ((scrub ?: pos) + dir * step).coerceIn(0, maxOf(0, dur))
+                            }
+                            else -> sel = (sel + dir).coerceIn(0, 5)
+                        }
+                        true
+                    }
+                    android.view.KeyEvent.KEYCODE_DPAD_UP -> { if (!wasHidden) sel = -1; true }
+                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { if (sel == -1) sel = 1; true }
+                    android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> {
+                        if (!wasHidden) { if (sel == -1) scrub?.let { player.seekTo(it); scrub = null } else act(sel) }; true
+                    }
                     android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); true }
                     android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> { seek(-10_000); true }
                     android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { seek(30_000); true }
                     android.view.KeyEvent.KEYCODE_MENU, android.view.KeyEvent.KEYCODE_INFO -> { info = !info; true }
-                    android.view.KeyEvent.KEYCODE_DPAD_UP, android.view.KeyEvent.KEYCODE_DPAD_DOWN -> true
                     else -> false
                 }
             }
@@ -581,16 +601,17 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                     LinearProgressIndicator(progress = { if (dur > 0) (buffered.toFloat() / dur).coerceIn(0f, 1f) else 0f },
                         modifier = Modifier.fillMaxWidth().align(Alignment.Center).height(3.dp), color = Color(0x88FFFFFF), trackColor = Color(0x33FFFFFF))
                     Slider(
-                        value = dragging ?: if (dur > 0) pos.toFloat() / dur else 0f,
+                        value = dragging ?: if (dur > 0) (scrub ?: pos).toFloat() / dur else 0f,
                         onValueChange = { dragging = it; touch++ },
                         onValueChangeFinished = { dragging?.let { player.seekTo((it * dur).toLong()) }; dragging = null },
                         enabled = !app.isTv && dur > 0,
+                        modifier = if (app.isTv && sel == -1) Modifier.border(2.dp, Accent, RoundedCornerShape(12.dp)) else Modifier,
                         colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent, inactiveTrackColor = Color.Transparent,
                             disabledThumbColor = Accent, disabledActiveTrackColor = Accent, disabledInactiveTrackColor = Color.Transparent)
                     )
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("${fmtTime(pos)} / ${fmtTime(dur)}   ·   cargado ${(buffered - pos).coerceAtLeast(0) / 1000} s", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                    Text((scrub?.let { "➜ ${fmtTime(it)}" } ?: fmtTime(pos)) + " / ${fmtTime(dur)}   ·   cargado ${(buffered - pos).coerceAtLeast(0) / 1000} s", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
                     listOf(Icons.Default.Replay10, if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, Icons.Default.Forward30, Icons.Default.Audiotrack, Icons.Default.ClosedCaption, Icons.Default.Info)
                         .forEachIndexed { i, ic ->
                             val on = app.isTv && sel == i
@@ -600,7 +621,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                             }
                         }
                 }
-                if (app.isTv) Text("◀ ▶ elegir botón · OK pulsar · ⏪ ⏩ del mando: −10 s / +30 s", color = Color.Gray, fontSize = 12.sp)
+                if (app.isTv) Text(if (sel == -1) "Barra: ◀ ▶ mover (mantén para ir más rápido) · OK o espera para saltar · ▼ botones" else "▲ barra de avance · ◀ ▶ elegir botón · OK pulsar", color = Color.Gray, fontSize = 12.sp)
             }
         }
     }
