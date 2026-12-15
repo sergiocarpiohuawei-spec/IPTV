@@ -315,6 +315,7 @@ private fun fmtTime(ms: Long): String {
 }
 
 @Composable
+@kotlin.OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, onPlay: (Long) -> Unit, close: () -> Unit) {
     BackHandler { close() }
     val scope = rememberCoroutineScope()
@@ -322,30 +323,51 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, onPlay: (L
     LaunchedEffect(v) { info = app.repo.movieInfo(p, v) }
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(100); runCatching { first.requestFocus() } }
-    Row(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp)) {
-        Box(Modifier.width(if (app.isTv) 220.dp else 130.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF22252D))) {
-            if (v.poster != null) AsyncImage(v.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val wide = app.isTv || cfg.screenWidthDp > cfg.screenHeightDp
+    val resume = pr != null && !pr.watched && pr.positionMs > 0
+    @Composable
+    fun Poster(w: androidx.compose.ui.unit.Dp) = Box(Modifier.width(w).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF22252D))) {
+        if (v.poster != null) AsyncImage(v.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+    @Composable
+    fun Meta() = Text(listOf(v.year, info?.duration ?: "", info?.genre ?: "").filter { it.isNotBlank() }.joinToString("  ·  "), color = Color.Gray, fontSize = 13.sp)
+    // Botones: en fila si caben; en móvil vertical, uno debajo de otro a todo el ancho
+    @Composable
+    fun Buttons(full: Boolean) {
+        val bm = if (full) Modifier.fillMaxWidth() else Modifier
+        Button({ onPlay(if (resume) pr!!.positionMs else 0) }, bm.focusRequester(first).tvFocus()) {
+            Icon(Icons.Default.PlayArrow, null); Text(if (resume) " Continuar (${fmtTime(pr!!.positionMs)})" else " Reproducir", maxLines = 1)
         }
+        if (resume) OutlinedButton({ onPlay(0) }, bm.tvFocus(), colors = whiteBtn()) { Text("Desde el principio", maxLines = 1) }
+        OutlinedButton({
+            scope.launch { app.db.progress().put(Progress(v.url, 0, pr?.durationMs ?: 0, !(pr?.watched ?: false), System.currentTimeMillis(), v.name, v.poster)) }
+        }, bm.tvFocus(), colors = whiteBtn()) { Text(if (pr?.watched == true) "Marcar no vista" else "Marcar vista", maxLines = 1) }
+    }
+    if (wide) Row(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp)) {
+        Poster(if (app.isTv) 220.dp else 150.dp)
         Column(Modifier.padding(start = 20.dp).weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             IconButton(close, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
             Text(v.name, color = Color.White, fontSize = 24.sp)
-            Text(listOf(v.year, v.rating.takeIf { it.isNotBlank() }?.let { "★ $it" } ?: "", info?.duration ?: "", info?.genre ?: "")
-                .filter { it.isNotBlank() }.joinToString("  ·  "), color = Color.Gray)
-            val resume = pr != null && !pr.watched && pr.positionMs > 0
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button({ onPlay(if (resume) pr!!.positionMs else 0) }, Modifier.focusRequester(first).tvFocus()) {
-                    Icon(Icons.Default.PlayArrow, null); Text(if (resume) " Continuar (${fmtTime(pr!!.positionMs)})" else " Reproducir")
-                }
-                if (resume) OutlinedButton({ onPlay(0) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("Desde el principio") }
-                OutlinedButton({
-                    scope.launch {
-                        app.db.progress().put(Progress(v.url, 0, pr?.durationMs ?: 0, !(pr?.watched ?: false), System.currentTimeMillis(), v.name, v.poster))
-                    }
-                }, Modifier.tvFocus(), colors = whiteBtn()) { Text(if (pr?.watched == true) "Marcar no vista" else "Marcar vista") }
-            }
+            Meta()
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { Buttons(false) }
             info?.plot?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color(0xFFDDDDDD)) }
             info?.cast?.takeIf { it.isNotBlank() }?.let { Text("Reparto: $it", color = Color.Gray, fontSize = 13.sp) }
         }
+    } else Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        IconButton(close, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+        Row {
+            Poster(110.dp)
+            Column(Modifier.padding(start = 14.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(v.name, color = Color.White, fontSize = 20.sp, lineHeight = 24.sp)
+                Meta()
+            }
+        }
+        Buttons(true)
+        info?.plot?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color(0xFFDDDDDD)) }
+        info?.cast?.takeIf { it.isNotBlank() }?.let { Text("Reparto: $it", color = Color.Gray, fontSize = 13.sp) }
+        Spacer(Modifier.height(16.dp))
     }
 }
 

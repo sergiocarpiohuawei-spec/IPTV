@@ -25,7 +25,7 @@ import java.util.*
 fun fmtDate(ms: Long, withTime: Boolean = true): String =
     SimpleDateFormat(if (withTime) "dd/MM/yyyy HH:mm" else "dd/MM/yyyy", Locale("es")).format(Date(ms))
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ListsScreen(app: App, go: (Screen) -> Unit) {
     val lists by app.db.playlists().all().collectAsState(initial = null)
@@ -58,9 +58,11 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
         topBar = {
             TopAppBar(
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    // Si la versión no cabe al lado del logo, pasa debajo (nunca letra a letra)
+                    FlowRow(verticalArrangement = Arrangement.Center) {
                         AppBrand()
-                        Text("  v${com.carpio.tv.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                        Text("  v${com.carpio.tv.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Color.Gray,
+                            maxLines = 1, softWrap = false)
                     }
                 },
                 actions = {

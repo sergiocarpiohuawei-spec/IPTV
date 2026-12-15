@@ -1,8 +1,13 @@
 {
- "versionCode": 63,
- "versionName": "1.28",
- "notes": "Nuevo menú TV / Películas / Series estilo banner",
+ "versionCode": 64,
+ "versionName": "1.29",
+ "notes": "Pantallas estrechas: la versión pasa debajo del logo y los botones de la ficha de la peli se colocan uno debajo de otro",
  "history": [
+  {
+   "code": 64,
+   "name": "1.29",
+   "notes": "Pantallas estrechas: la versión pasa debajo del logo y los botones de la ficha de la peli se colocan uno debajo de otro"
+  },
   {
    "code": 63,
    "name": "1.28",
