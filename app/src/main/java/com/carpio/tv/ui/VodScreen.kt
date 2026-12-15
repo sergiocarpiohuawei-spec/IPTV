@@ -238,7 +238,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
 private fun ContinueCard(pr: Progress, tv: Boolean, onRemove: () -> Unit, onClick: () -> Unit) {
     // Carátula a la izquierda, título a la derecha y aspa para quitarla de "Continuar viendo"
     Row(Modifier.width(if (tv) 270.dp else 250.dp)) {
-        Row(Modifier.weight(1f).tvFocus().clip(RoundedCornerShape(6.dp)).background(Color(0xFF1C1F27)).clickable(onClick = onClick).padding(4.dp)) {
+        Row(Modifier.weight(1f).tvFocus().tvLongPress(onRemove).clip(RoundedCornerShape(6.dp)).background(Color(0xFF1C1F27)).clickable(onClick = onClick).padding(4.dp)) {
             Box(Modifier.width(if (tv) 60.dp else 64.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)).background(Color(0xFF22252D))) {
                 if (pr.poster != null) AsyncImage(pr.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 if (pr.durationMs > 0) LinearProgressIndicator(progress = { (pr.positionMs.toFloat() / pr.durationMs).coerceIn(0f, 1f) },

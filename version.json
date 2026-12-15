@@ -1,8 +1,13 @@
 {
- "versionCode": 56,
- "versionName": "1.21",
- "notes": "Barra de avance con el mando en pelis y series; aspa de Continuar viendo accesible en TV",
+ "versionCode": 57,
+ "versionName": "1.22",
+ "notes": "Continuar viendo: también se quita manteniendo OK sobre la peli",
  "history": [
+  {
+   "code": 57,
+   "name": "1.22",
+   "notes": "Continuar viendo: también se quita manteniendo OK sobre la peli"
+  },
   {
    "code": 56,
    "name": "1.21",
