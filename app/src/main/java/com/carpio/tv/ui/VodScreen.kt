@@ -82,7 +82,9 @@ fun HomeScreen(app: App, id: Long, go: (Screen) -> Unit, back: () -> Unit) {
                 }
             }
         }
-        if (app.isTv) Row(Modifier.fillMaxSize().padding(24.dp)) { repeat(3) { Tile(it, Modifier.weight(1f).fillMaxHeight()) } }
+        // Tele o móvil en horizontal: los tres en fila (en columna no cabe el texto)
+        val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+        if (app.isTv || cfg.screenWidthDp > cfg.screenHeightDp) Row(Modifier.fillMaxSize().padding(if (app.isTv) 24.dp else 8.dp)) { repeat(3) { Tile(it, Modifier.weight(1f).fillMaxHeight()) } }
         else Column(Modifier.fillMaxSize().padding(12.dp)) { repeat(3) { Tile(it, Modifier.weight(1f).fillMaxWidth()) } }
     }
 }

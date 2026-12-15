@@ -1,8 +1,13 @@
 {
- "versionCode": 61,
- "versionName": "1.26",
- "notes": "Series: si el servidor no responde se reintenta hasta 6 veces mostrando el intento; tamaño de letra limitado para que no se descuadre",
+ "versionCode": 62,
+ "versionName": "1.27",
+ "notes": "Móvil en horizontal: TV, Películas y Series en fila, con el texto visible",
  "history": [
+  {
+   "code": 62,
+   "name": "1.27",
+   "notes": "Móvil en horizontal: TV, Películas y Series en fila, con el texto visible"
+  },
   {
    "code": 61,
    "name": "1.26",
