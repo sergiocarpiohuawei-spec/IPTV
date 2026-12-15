@@ -167,7 +167,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
             navigationIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton({ if (category != null) category = null else back() }, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
-                    AppBrand(showName = !searching)
+                    AppBrand(showName = !searching, onClick = back)
                 }
             },
             actions = {

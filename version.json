@@ -1,8 +1,13 @@
 {
- "versionCode": 57,
- "versionName": "1.22",
- "notes": "Continuar viendo: también se quita manteniendo OK sobre la peli",
+ "versionCode": 58,
+ "versionName": "1.23",
+ "notes": "Tocar el logo dentro de una lista vuelve al menú TV / Pelis / Series",
  "history": [
+  {
+   "code": 58,
+   "name": "1.23",
+   "notes": "Tocar el logo dentro de una lista vuelve al menú TV / Pelis / Series"
+  },
   {
    "code": 57,
    "name": "1.22",

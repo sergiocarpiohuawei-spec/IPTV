@@ -193,7 +193,8 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             title = {},
             navigationIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    AppBrand()
+                    // Tocar el logo: volver al menú TV / Pelis / Series
+                    AppBrand(onClick = back)
                     IconButton({
                         when { searching -> { searching = false; query = "" }; folder != null -> folder = null; else -> back() }
                     }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
