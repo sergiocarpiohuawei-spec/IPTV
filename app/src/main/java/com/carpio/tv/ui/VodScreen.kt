@@ -584,12 +584,24 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                     c == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
                     c == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
                     c == androidx.media3.common.PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                val decodeErr = c == androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FAILED ||
+                    c == androidx.media3.common.PlaybackException.ERROR_CODE_DECODER_INIT_FAILED ||
+                    c == androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED ||
+                    c == androidx.media3.common.PlaybackException.ERROR_CODE_DECODING_FORMAT_EXCEEDS_CAPABILITIES
+                // Códec del vídeo que ha fallado, para explicarlo
+                val vf = player.videoFormat ?: player.currentTracks.groups.firstOrNull { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO }?.getTrackFormat(0)
+                val codec = vf?.let { f -> listOfNotNull(f.sampleMimeType?.substringAfter('/')?.uppercase(), f.codecs, if (f.width > 0) "${f.width}×${f.height}" else null).joinToString(" ") }
                 val n = variants(list[index].url).size
-                if (formatErr && variant + 1 < n) {
+                if ((formatErr || decodeErr) && variant + 1 < n) {
+                    // Otra versión del mismo vídeo (otro contenedor o transcodificada por el servidor)
                     err = "Probando otro formato… (${variant + 2} de $n)"
                     load(index, startAt, variant + 1)
-                } else err = if (formatErr) "No se puede reproducir: el servidor envía este vídeo en un formato no compatible (p. ej. AVI o WMV)."
-                    else "No se puede reproducir: ${error.errorCodeName}"
+                } else err = when {
+                    decodeErr -> "No se puede reproducir: este dispositivo no sabe decodificar el vídeo" +
+                        (codec?.let { " ($it)" } ?: "") + ". Suele pasar con Xvid/DivX, HEVC de 10 bits o resoluciones 4K en móviles/teles antiguos."
+                    formatErr -> "No se puede reproducir: el servidor envía este vídeo en un formato no compatible (p. ej. AVI o WMV)."
+                    else -> "No se puede reproducir: ${error.errorCodeName}"
+                }
             }
         }
     }
