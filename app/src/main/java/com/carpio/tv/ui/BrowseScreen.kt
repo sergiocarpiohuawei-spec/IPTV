@@ -648,17 +648,36 @@ fun RadioSection(ctl: PlayerController) {
         Text("Audio de Onda Cero (radio)", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
         Switch(r.on, null)
     }
-    Text("Desfase: ${fmtSecs(ms)} s  (positivo = retrasa, negativo = adelanta)", style = MaterialTheme.typography.bodySmall)
-    // Flechas para bajar/subir de 0,5 en 0,5 s y casilla para escribirlo a mano
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        OutlinedButton({ apply(ms - 500) }, Modifier.tvFocus(), colors = whiteBtn()) { Icon(Icons.Default.KeyboardArrowDown, "Bajar") }
-        // Tele: solo flechas (escribir con el mando es incómodo)
-        if (app.isTv) Text("${fmtSecs(ms)} s", Modifier.width(90.dp), color = Color.White,
-            style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        else OutlinedTextField(secs, { secs = it.filter { c -> c.isDigit() || c in "-.," } }, Modifier.width(110.dp),
-            singleLine = true, label = { Text("Segundos") })
-        OutlinedButton({ apply(ms + 500) }, Modifier.tvFocus(), colors = whiteBtn()) { Icon(Icons.Default.KeyboardArrowUp, "Subir") }
+    Text("Desfase (derecha = radio más tarde, izquierda = más pronto)", style = MaterialTheme.typography.bodySmall)
+    // Barra: −10 s a +30 s en pasos de 0,5 s. Con el mando: ◀ ▶ sobre la barra.
+    var drag by remember { mutableFloatStateOf(ms / 1000f) }
+    LaunchedEffect(ms) { drag = ms / 1000f }
+    var pending by remember { mutableStateOf<Int?>(null) }
+    // Con el mando se aplica al dejar de pulsar un momento (no a cada paso)
+    LaunchedEffect(pending) { pending?.let { kotlinx.coroutines.delay(600); apply(it); pending = null } }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("−10", color = Color.Gray, fontSize = 12.sp)
+        Slider(
+            value = drag,
+            onValueChange = { drag = (Math.round(it * 2) / 2f) },
+            onValueChangeFinished = { apply((drag * 1000).toInt()) },
+            valueRange = -10f..30f,
+            modifier = Modifier.weight(1f).padding(horizontal = 6.dp).tvFocus().onPreviewKeyEvent { e ->
+                val k = e.nativeKeyEvent.keyCode
+                val step = when (k) { android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -0.5f; android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 0.5f; else -> return@onPreviewKeyEvent false }
+                if (e.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN) {
+                    drag = (drag + step).coerceIn(-10f, 30f); secs = fmtSecs((drag * 1000).toInt()); pending = (drag * 1000).toInt()
+                }
+                true
+            },
+            colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
+        )
+        Text("+30", color = Color.Gray, fontSize = 12.sp)
     }
+    Text("${fmtSecs((drag * 1000).toInt())} s", Modifier.fillMaxWidth(), color = Color.White,
+        style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+    if (!app.isTv) OutlinedTextField(secs, { secs = it.filter { c -> c.isDigit() || c in "-.," } }, Modifier.width(140.dp),
+        singleLine = true, label = { Text("Segundos") })
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         if (!app.isTv) Button({ apply(((secs.replace(',', '.').toFloatOrNull() ?: 0f) * 1000).toInt()) }, Modifier.tvFocus()) { Text("Aplicar") }
         TextButton({ apply(0) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("Poner a 0") }
