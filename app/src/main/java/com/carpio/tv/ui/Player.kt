@@ -29,6 +29,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     var status by mutableStateOf<String?>(null); private set
     var muted by mutableStateOf(false); private set
     val radio = RadioAudio(ctx)
+    val net = NetStats()
     private var list: List<Channel> = emptyList()
     private var retries = 0
     private val handler = Handler(Looper.getMainLooper())
@@ -55,9 +56,11 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
                     )
                     .build()
             )
-            .setMediaSourceFactory(DefaultMediaSourceFactory(OkHttpDataSource.Factory(http).setUserAgent(USER_AGENT)))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(ctx,
+                OkHttpDataSource.Factory(http).setUserAgent(USER_AGENT)).setTransferListener(net)))
             .build().also { p ->
                 p.volume = if (muted || radio.on) 0f else 1f
+                p.addAnalyticsListener(net)
                 p.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
                         if (state == Player.STATE_READY) { retries = 0; status = null }
@@ -113,6 +116,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     }
 
     private fun startItem(ch: Channel) {
+        net.reset()
         current = ch
         retries = 0
         player.setMediaItem(MediaItem.fromUri(ch.url))
@@ -169,7 +173,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         status = null
     }
 
-    fun release() { radio.stop(); handler.removeCallbacksAndMessages(null); player.release() }
+    fun release() { radio.stop(); net.release(); handler.removeCallbacksAndMessages(null); player.release() }
 
     /** Silencia/activa el audio sin tocar el botón de silencio (multipantalla). */
     fun setAudible(on: Boolean) { player.volume = if (on && !muted && !radio.on) 1f else 0f }
@@ -216,6 +220,9 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
             a.language?.let { sb.append(" · $it") }
         } else sb.append("Audio: — (sin pista de audio decodificable)")
         sb.append("\nBuffer: ${"%.1f".format(buf)} s de ${effectiveBuffer} s" + if (preview) " (miniatura)" else "")
+        net.tick(current?.url)
+        sb.append("\n").append(net.summary())
+        if (retries > 0) sb.append(" · reconexiones: $retries")
         return sb.toString()
     }
 
