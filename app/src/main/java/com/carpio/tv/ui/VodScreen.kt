@@ -186,7 +186,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                     item {
                         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(cont, key = { it.url }) { pr ->
-                                PosterCard(pr.title, pr.poster, pr, Modifier.width(if (app.isTv) 130.dp else 100.dp)) {
+                                PosterCard(pr.title, pr.poster, pr, Modifier.width(if (app.isTv) 80.dp else 100.dp)) {
                                     resumeAt = pr.positionMs
                                     playing = listOf(PlayItem(pr.title, pr.url, pr.poster, pr.seriesKey)) to 0
                                 }
@@ -207,12 +207,12 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 }
             }
         } else {
-            // Rejilla de carátulas: 5 por fila en la tele
+            // Rejilla de carátulas: 10 por fila en la tele
             LazyVerticalGrid(
-                columns = if (app.isTv) GridCells.Fixed(5) else GridCells.Adaptive(105.dp),
+                columns = if (app.isTv) GridCells.Fixed(10) else GridCells.Adaptive(105.dp),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(if (app.isTv) 24.dp else 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(if (app.isTv) 20.dp else 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (app.isTv) 16.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(items, key = { it.id }) { v ->
