@@ -91,7 +91,7 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
                 var menu by remember { mutableStateOf(false) }
                 Card(
                     Modifier.fillMaxWidth().padding(vertical = 6.dp).tvFocus()
-                        .combinedClickable(onLongClick = { menu = true }) { go(Screen.Browse(p.id)) }
+                        .combinedClickable(onLongClick = { menu = true }) { go(Screen.Home(p.id)) }
                 ) {
                     Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(if (p.type == "XTREAM") Icons.Default.Dns else Icons.Default.List, null, tint = Accent)

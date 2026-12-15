@@ -15,7 +15,9 @@ val incoming = mutableStateOf<String?>(null)
 sealed class Screen {
     object Lists : Screen()
     data class Edit(val id: Long?) : Screen()
+    data class Home(val id: Long) : Screen()
     data class Browse(val id: Long) : Screen()
+    data class Vod(val id: Long, val kind: String) : Screen()
     data class Account(val id: Long) : Screen()
     object Settings : Screen()
     object Receiver : Screen()
@@ -50,7 +52,9 @@ fun AppRoot(act: MainActivity) {
         when (val s = screen) {
             Screen.Lists -> ListsScreen(app, go)
             is Screen.Edit -> EditScreen(app, s.id) { go(Screen.Lists) }
-            is Screen.Browse -> BrowseScreen(act, app, s.id) { go(Screen.Lists) }
+            is Screen.Home -> HomeScreen(app, s.id, go) { go(Screen.Lists) }
+            is Screen.Browse -> BrowseScreen(act, app, s.id) { go(Screen.Home(s.id)) }
+            is Screen.Vod -> VodScreen(act, app, s.id, s.kind) { go(Screen.Home(s.id)) }
             is Screen.Account -> AccountScreen(app, s.id) { go(Screen.Lists) }
             Screen.Settings -> SettingsScreen(app) { go(Screen.Lists) }
             Screen.Receiver -> ReceiverScreen(act, app) { go(Screen.Lists) }

@@ -568,7 +568,7 @@ fun PlayerOptionsDialog(
 }
 
 @Composable
-private fun whiteBtn() = ButtonDefaults.textButtonColors(contentColor = Color.White)
+internal fun whiteBtn() = ButtonDefaults.textButtonColors(contentColor = Color.White)
 
 /** Lista de pistas de audio del canal; la elegida se aplica al momento. */
 @Composable

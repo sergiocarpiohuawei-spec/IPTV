@@ -41,6 +41,37 @@ data class Pinned(
 
 data class Folder(val groupName: String, val count: Int)
 
+/** Película o serie del catálogo. kind = "movie" | "series" | "episode" (episodios de listas M3U). */
+@Entity(indices = [Index("playlistId", "kind", "category")])
+data class Vod(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val playlistId: Long,
+    val kind: String,
+    val category: String,
+    val name: String,
+    val poster: String?,
+    val url: String,          // pelis/episodios: enlace; series Xtream: series_id
+    val rating: String = "",
+    val year: String = "",
+    val series: String = "",  // episodios M3U: nombre de la serie
+    val season: Int = 0,
+    val episode: Int = 0,
+    val idx: Int
+)
+
+/** Posición guardada y "visto" por enlace de vídeo. */
+@Entity
+data class Progress(
+    @PrimaryKey val url: String,
+    val positionMs: Long,
+    val durationMs: Long,
+    val watched: Boolean,
+    val updated: Long,
+    val title: String = "",
+    val poster: String? = null,
+    val seriesKey: String = ""   // si es episodio: identificador de su serie
+)
+
 @Dao
 interface PlaylistDao {
     @Query("SELECT * FROM Playlist ORDER BY name") fun all(): Flow<List<Playlist>>
@@ -70,6 +101,37 @@ interface ChannelDao {
 }
 
 @Dao
+interface VodDao {
+    @Insert suspend fun insertAll(list: List<Vod>)
+    @Query("DELETE FROM Vod WHERE playlistId=:pid AND kind IN (:kinds)") suspend fun clear(pid: Long, kinds: List<String>)
+    @Query("SELECT COUNT(*) FROM Vod WHERE playlistId=:pid AND kind=:kind") suspend fun count(pid: Long, kind: String): Int
+    @Query("SELECT category AS groupName, COUNT(*) AS count FROM Vod WHERE playlistId=:pid AND kind=:kind GROUP BY category ORDER BY MIN(idx)")
+    fun categories(pid: Long, kind: String): Flow<List<Folder>>
+    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND category=:c ORDER BY idx")
+    fun inCategory(pid: Long, kind: String, c: String): Flow<List<Vod>>
+    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND name LIKE '%' || :q || '%' ORDER BY idx LIMIT 300")
+    fun search(pid: Long, kind: String, q: String): Flow<List<Vod>>
+    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind='episode' AND series=:series ORDER BY season, episode, idx")
+    suspend fun episodes(pid: Long, series: String): List<Vod>
+    /** Series de listas M3U: una fila por serie (a partir de sus episodios). */
+    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx FROM Vod WHERE playlistId=:pid AND kind='episode' AND category=:c GROUP BY series ORDER BY MIN(idx)")
+    fun m3uSeriesIn(pid: Long, c: String): Flow<List<Vod>>
+    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx FROM Vod WHERE playlistId=:pid AND kind='episode' AND series LIKE '%' || :q || '%' GROUP BY series ORDER BY MIN(idx) LIMIT 300")
+    fun m3uSeriesSearch(pid: Long, q: String): Flow<List<Vod>>
+}
+
+@Dao
+interface ProgressDao {
+    @Query("SELECT * FROM Progress") fun all(): Flow<List<Progress>>
+    @Query("SELECT * FROM Progress WHERE url=:url") suspend fun get(url: String): Progress?
+    @Upsert suspend fun put(p: Progress)
+    @Query("DELETE FROM Progress WHERE url=:url") suspend fun remove(url: String)
+    /** "Continuar viendo": empezados y sin terminar, lo último primero. */
+    @Query("SELECT * FROM Progress WHERE watched = 0 AND positionMs > 0 ORDER BY updated DESC LIMIT 30")
+    fun inProgress(): Flow<List<Progress>>
+}
+
+@Dao
 interface PinnedDao {
     @Query("SELECT * FROM Pinned WHERE playlistId=:pid ORDER BY pos") fun all(pid: Long): Flow<List<Pinned>>
     @Query("SELECT COALESCE(MAX(pos), 0) + 1 FROM Pinned WHERE playlistId=:pid") suspend fun nextPos(pid: Long): Int
@@ -78,15 +140,17 @@ interface PinnedDao {
     @Query("DELETE FROM Pinned WHERE playlistId=:pid") suspend fun clear(pid: Long)
 }
 
-@Database(entities = [Playlist::class, Channel::class, Pinned::class], version = 2, exportSchema = false)
+@Database(entities = [Playlist::class, Channel::class, Pinned::class, Vod::class, Progress::class], version = 3, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun playlists(): PlaylistDao
     abstract fun channels(): ChannelDao
     abstract fun pinned(): PinnedDao
+    abstract fun vod(): VodDao
+    abstract fun progress(): ProgressDao
     companion object {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(c, AppDb::class.java, "carpiotv.db").addMigrations(MIGRATION_1_2).build().also { inst = it }
+            inst ?: Room.databaseBuilder(c, AppDb::class.java, "carpiotv.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { inst = it }
         }
     }
 }
@@ -96,5 +160,19 @@ val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
     override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `Pinned` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
             "`playlistId` INTEGER NOT NULL, `name` TEXT NOT NULL, `groupName` TEXT NOT NULL, `pos` INTEGER NOT NULL)")
+    }
+}
+
+/** v2 -> v3: catálogo de pelis/series y progreso de reproducción. */
+val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `Vod` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `playlistId` INTEGER NOT NULL, " +
+            "`kind` TEXT NOT NULL, `category` TEXT NOT NULL, `name` TEXT NOT NULL, `poster` TEXT, `url` TEXT NOT NULL, " +
+            "`rating` TEXT NOT NULL, `year` TEXT NOT NULL, `series` TEXT NOT NULL, `season` INTEGER NOT NULL, " +
+            "`episode` INTEGER NOT NULL, `idx` INTEGER NOT NULL)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS `index_Vod_playlistId_kind_category` ON `Vod` (`playlistId`, `kind`, `category`)")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `Progress` (`url` TEXT NOT NULL, `positionMs` INTEGER NOT NULL, " +
+            "`durationMs` INTEGER NOT NULL, `watched` INTEGER NOT NULL, `updated` INTEGER NOT NULL, `title` TEXT NOT NULL, " +
+            "`poster` TEXT, `seriesKey` TEXT NOT NULL, PRIMARY KEY(`url`))")
     }
 }

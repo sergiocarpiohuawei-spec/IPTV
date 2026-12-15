@@ -74,6 +74,14 @@ class Repo(private val db: AppDb) {
     /** Descarga la lista y la guarda en la base de datos. */
     suspend fun refresh(p: Playlist) = withContext(Dispatchers.IO) {
         val chDao = db.channels()
+        val vodDao = db.vod()
+        val vbuf = ArrayList<Vod>(2000)
+        var vfirst = true
+        var vidx = 0
+        suspend fun vflush() {
+            if (vfirst && p.type != "XTREAM") { vodDao.clear(p.id, listOf("movie", "episode")); vfirst = false }
+            if (vbuf.isNotEmpty()) { vodDao.insertAll(vbuf.toList()); vbuf.clear() }
+        }
         val buffer = ArrayList<Channel>(2000)
         var idx = 0
         var first = true
@@ -131,6 +139,17 @@ class Repo(private val db: AppDb) {
                         line.startsWith("#EXTGRP:", true) -> extGrp = line.substring(8).trim()
                         line.startsWith("#") -> {}
                         else -> {
+                            val grp = (pendingGroup ?: extGrp)?.ifBlank { null } ?: "Sin categoría"
+                            val nm = pendingName ?: line.substringAfterLast('/')
+                            val kind = vodKind(line)
+                            if (kind != null) {
+                                val ep = if (kind == "episode") parseEpisode(nm) else null
+                                vbuf += Vod(playlistId = p.id, kind = kind, category = grp, name = nm, poster = pendingLogo?.ifBlank { null },
+                                    url = line, series = ep?.first ?: "", season = ep?.second ?: 0, episode = ep?.third ?: 0, idx = vidx++)
+                                pendingName = null; pendingLogo = null; pendingGroup = null
+                                if (vbuf.size >= 2000) vflush()
+                                continue
+                            }
                             buffer += Channel(
                                 playlistId = p.id,
                                 groupName = (pendingGroup ?: extGrp)?.ifBlank { null } ?: "Sin categoría",
@@ -147,8 +166,93 @@ class Repo(private val db: AppDb) {
             }
         }
         flush()
+        if (p.type != "XTREAM") vflush()
         db.playlists().update(p.copy(lastUpdated = System.currentTimeMillis(), expDate = exp))
         idx
+    }
+
+    /** En listas M3U los enlaces de pelis y series llevan /movie/ o /series/ (formato Xtream). */
+    private fun vodKind(url: String): String? = when {
+        url.contains("/movie/", true) -> "movie"
+        url.contains("/series/", true) -> "episode"
+        else -> null
+    }
+
+    /** "Serie S01E02 ..." -> (Serie, 1, 2) */
+    private fun parseEpisode(name: String): Triple<String, Int, Int> {
+        val m = Regex("""(.*?)[\s._-]*[Ss](\d{1,2})\s*[Ee](\d{1,3})""").find(name)
+        return if (m != null) Triple(m.groupValues[1].trim().ifBlank { name }, m.groupValues[2].toInt(), m.groupValues[3].toInt())
+        else Triple(name, 0, 0)
+    }
+
+    /** Pelis o series (Xtream). Solo se descarga al entrar en la sección. Devuelve false si la lista no es Xtream. */
+    suspend fun refreshVod(p0: Playlist, kind: String): Boolean = withContext(Dispatchers.IO) {
+        val p = xtreamOf(p0) ?: return@withContext false
+        val b = base(p)
+        val auth = "username=${enc(p.username)}&password=${enc(p.password)}"
+        val (catAction, listAction) = if (kind == "movie") "get_vod_categories" to "get_vod_streams" else "get_series_categories" to "get_series"
+        val cats = JSONArray(getText("$b/player_api.php?$auth&action=$catAction"))
+        val catNames = HashMap<String, String>(); val order = HashMap<String, Int>()
+        for (i in 0 until cats.length()) { val c = cats.getJSONObject(i); catNames[c.optString("category_id")] = c.optString("category_name"); order[c.optString("category_id")] = i }
+        val arr = JSONArray(getText("$b/player_api.php?$auth&action=$listAction"))
+        val items = (0 until arr.length()).map { arr.getJSONObject(it) }
+            .sortedWith(compareBy({ order[it.optString("category_id")] ?: Int.MAX_VALUE }, { it.optInt("num") }))
+        val out = ArrayList<Vod>(items.size)
+        items.forEachIndexed { i, o ->
+            val cat = catNames[o.optString("category_id")] ?: "Sin categoría"
+            out += if (kind == "movie") Vod(playlistId = p0.id, kind = "movie", category = cat, name = o.optString("name"),
+                poster = o.optString("stream_icon").ifBlank { null },
+                url = "$b/movie/${p.username}/${p.password}/${o.optString("stream_id")}.${o.optString("container_extension", "mp4")}",
+                rating = o.optString("rating").takeIf { it != "0" && it != "null" } ?: "", year = o.optString("year").takeIf { it != "null" } ?: "", idx = i)
+            else Vod(playlistId = p0.id, kind = "series", category = cat, name = o.optString("name"),
+                poster = o.optString("cover").ifBlank { null }, url = o.optString("series_id"),
+                rating = o.optString("rating").takeIf { it != "0" && it != "null" } ?: "",
+                year = (o.optString("releaseDate").ifBlank { o.optString("release_date") }).take(4), idx = i)
+        }
+        db.vod().clear(p0.id, listOf(kind))
+        out.chunked(2000).forEach { db.vod().insertAll(it) }
+        true
+    }
+
+    data class VodInfo(val plot: String, val genre: String, val duration: String, val cast: String)
+
+    /** Ficha de una peli (Xtream). */
+    suspend fun movieInfo(p0: Playlist, v: Vod): VodInfo? = withContext(Dispatchers.IO) {
+        val p = xtreamOf(p0) ?: return@withContext null
+        val id = v.url.substringAfterLast('/').substringBefore('.')
+        runCatching {
+            val j = JSONObject(getText("${base(p)}/player_api.php?username=${enc(p.username)}&password=${enc(p.password)}&action=get_vod_info&vod_id=$id"))
+            val i = j.optJSONObject("info") ?: JSONObject()
+            VodInfo(i.optString("plot").ifBlank { i.optString("description") }, i.optString("genre"), i.optString("duration"), i.optString("cast"))
+        }.getOrNull()
+    }
+
+    data class Episode(val season: Int, val num: Int, val title: String, val url: String, val image: String?)
+    data class SeriesData(val info: VodInfo?, val episodes: List<Episode>)
+
+    /** Temporadas y episodios de una serie: Xtream por API, M3U desde la base de datos. */
+    suspend fun seriesInfo(p0: Playlist, v: Vod): SeriesData = withContext(Dispatchers.IO) {
+        val p = xtreamOf(p0)
+        if (p == null || v.series.isNotEmpty()) {
+            val eps = db.vod().episodes(p0.id, v.series.ifBlank { v.name })
+            return@withContext SeriesData(null, eps.map { Episode(it.season, it.episode, it.name, it.url, it.poster) })
+        }
+        val b = base(p)
+        val j = JSONObject(getText("$b/player_api.php?username=${enc(p.username)}&password=${enc(p.password)}&action=get_series_info&series_id=${v.url}"))
+        val i = j.optJSONObject("info") ?: JSONObject()
+        val info = VodInfo(i.optString("plot"), i.optString("genre"), "", i.optString("cast"))
+        val eps = ArrayList<Episode>()
+        val e = j.optJSONObject("episodes")
+        e?.keys()?.forEach { k ->
+            val arr = e.optJSONArray(k) ?: return@forEach
+            for (x in 0 until arr.length()) {
+                val o = arr.getJSONObject(x)
+                eps += Episode(o.optInt("season", k.toIntOrNull() ?: 0), o.optInt("episode_num"), o.optString("title"),
+                    "$b/series/${p.username}/${p.password}/${o.optString("id")}.${o.optString("container_extension", "mp4")}",
+                    o.optJSONObject("info")?.optString("movie_image")?.ifBlank { null })
+            }
+        }
+        SeriesData(info, eps.sortedWith(compareBy({ it.season }, { it.num })))
     }
 
     private fun attr(line: String, key: String): String? {

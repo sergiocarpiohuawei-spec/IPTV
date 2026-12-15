@@ -19,7 +19,7 @@ import com.carpio.tv.R
 @Composable
 fun AppBrand(showName: Boolean = true) {
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(start = 8.dp)) {
-        Image(painterResource(R.mipmap.ic_launcher), "CarpioTV",
+        Image(painterResource(R.drawable.logo), "CarpioTV",
             Modifier.size(32.dp).clip(RoundedCornerShape(7.dp)))
         if (showName) Row {
             Text(" Carpio", fontWeight = FontWeight.Bold, color = Color.White)
