@@ -1,8 +1,13 @@
 {
- "versionCode": 54,
- "versionName": "1.19",
- "notes": "Botón de pista de audio en pelis y series",
+ "versionCode": 55,
+ "versionName": "1.20",
+ "notes": "Subtítulos en pelis y series; series cargan con hasta 10 intentos; nueva pantalla de serie con temporadas bajo la carátula y capítulos legibles",
  "history": [
+  {
+   "code": 55,
+   "name": "1.20",
+   "notes": "Subtítulos en pelis y series; series cargan con hasta 10 intentos; nueva pantalla de serie con temporadas bajo la carátula y capítulos legibles"
+  },
   {
    "code": 54,
    "name": "1.19",

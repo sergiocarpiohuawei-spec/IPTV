@@ -187,35 +187,73 @@ class Repo(private val db: AppDb) {
     }
 
     /** Pelis o series (Xtream). Solo se descarga al entrar en la sección. Devuelve false si la lista no es Xtream. */
-    suspend fun refreshVod(p0: Playlist, kind: String): Boolean = withContext(Dispatchers.IO) {
+    suspend fun refreshVod(p0: Playlist, kind: String, onAttempt: (Int) -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
         val p = xtreamOf(p0) ?: return@withContext false
+        // Hasta 10 intentos: los servidores a veces fallan o devuelven la lista vacía
+        var last: Throwable? = null
+        for (n in 1..10) {
+            onAttempt(n)
+            try { loadVod(p0, p, kind); return@withContext true }
+            catch (e: Throwable) { last = e; kotlinx.coroutines.delay(minOf(1500L * n, 8000L)) }
+        }
+        throw last!!
+    }
+
+    private suspend fun loadVod(p0: Playlist, p: Playlist, kind: String) {
         val b = base(p)
         val auth = "username=${enc(p.username)}&password=${enc(p.password)}"
         val (catAction, listAction) = if (kind == "movie") "get_vod_categories" to "get_vod_streams" else "get_series_categories" to "get_series"
-        val cats = JSONArray(retry { getText("$b/player_api.php?$auth&action=$catAction") })
+        val cats = JSONArray(getText("$b/player_api.php?$auth&action=$catAction"))
         val catNames = HashMap<String, String>(); val order = HashMap<String, Int>()
         for (i in 0 until cats.length()) { val c = cats.getJSONObject(i); catNames[c.optString("category_id")] = c.optString("category_name"); order[c.optString("category_id")] = i }
-        val arr = JSONArray(retry { getText("$b/player_api.php?$auth&action=$listAction") })
-        val items = (0 until arr.length()).map { arr.getJSONObject(it) }
-            .sortedWith(compareBy({ order[it.optString("category_id")] ?: Int.MAX_VALUE }, { it.optInt("num") }))
-        val out = ArrayList<Vod>(items.size)
-        items.forEachIndexed { i, o ->
-            val cat = catNames[o.optString("category_id")] ?: "Sin categoría"
-            out += if (kind == "movie") Vod(playlistId = p0.id, kind = "movie", category = cat, name = o.optString("name"),
-                poster = o.optString("stream_icon").ifBlank { null },
-                url = "$b/movie/${p.username}/${p.password}/${o.optString("stream_id")}.${o.optString("container_extension", "mp4")}",
-                rating = o.optString("rating").takeIf { it != "0" && it != "null" } ?: "", year = o.optString("year").takeIf { it != "null" } ?: "", idx = i)
-            else Vod(playlistId = p0.id, kind = "series", category = cat, name = o.optString("name"),
-                poster = o.optString("cover").ifBlank { null }, url = o.optString("series_id"),
-                rating = o.optString("rating").takeIf { it != "0" && it != "null" } ?: "",
-                year = (o.optString("releaseDate").ifBlank { o.optString("release_date") }).take(4), idx = i)
+        // Lectura en streaming: listas enormes sin agotar la memoria de la tele
+        class Row(val cat: String, val num: Int, val name: String, val img: String, val id: String, val ext: String, val year: String)
+        val rows = ArrayList<Row>()
+        val req = Request.Builder().url("$b/player_api.php?$auth&action=$listAction").header("User-Agent", USER_AGENT).build()
+        http.newCall(req).execute().use { r ->
+            if (!r.isSuccessful) error("HTTP ${r.code}")
+            val jr = android.util.JsonReader(r.body!!.charStream())
+            fun str(): String = when (jr.peek()) {
+                android.util.JsonToken.STRING, android.util.JsonToken.NUMBER -> jr.nextString()
+                android.util.JsonToken.BOOLEAN -> jr.nextBoolean().toString()
+                android.util.JsonToken.NULL -> { jr.nextNull(); "" }
+                else -> { jr.skipValue(); "" }
+            }
+            if (jr.peek() != android.util.JsonToken.BEGIN_ARRAY) error("Respuesta no válida del servidor")
+            jr.beginArray()
+            while (jr.hasNext()) {
+                var cat = ""; var num = 0; var name = ""; var img = ""; var id = ""; var ext = "mp4"; var year = ""
+                jr.beginObject()
+                while (jr.hasNext()) {
+                    when (jr.nextName()) {
+                        "category_id" -> cat = str()
+                        "num" -> num = str().toIntOrNull() ?: 0
+                        "name" -> name = str()
+                        "stream_icon", "cover" -> str().let { if (it.isNotBlank()) img = it }
+                        "stream_id", "series_id" -> id = str()
+                        "container_extension" -> str().let { if (it.isNotBlank()) ext = it }
+                        "year" -> str().let { if (it.isNotBlank() && it != "null") year = it }
+                        "releaseDate", "release_date" -> str().let { if (year.isBlank() && it.length >= 4) year = it.take(4) }
+                        else -> jr.skipValue()
+                    }
+                }
+                jr.endObject()
+                rows += Row(cat, num, name, img, id, ext, year)
+            }
+        }
+        if (rows.isEmpty()) error("El servidor devolvió la lista vacía")
+        rows.sortWith(compareBy({ order[it.cat] ?: Int.MAX_VALUE }, { it.num }))
+        val out = rows.mapIndexed { i, o ->
+            val cat = catNames[o.cat] ?: "Sin categoría"
+            if (kind == "movie") Vod(playlistId = p0.id, kind = "movie", category = cat, name = o.name, poster = o.img.ifBlank { null },
+                url = "$b/movie/${p.username}/${p.password}/${o.id}.${o.ext}", year = o.year, idx = i)
+            else Vod(playlistId = p0.id, kind = "series", category = cat, name = o.name, poster = o.img.ifBlank { null }, url = o.id, year = o.year, idx = i)
         }
         // Borrar e insertar de una vez: la pantalla nunca ve la lista vacía a medias
         db.withTransaction {
             db.vod().clear(p0.id, listOf(kind))
             out.chunked(2000).forEach { db.vod().insertAll(it) }
         }
-        true
     }
 
     data class VodInfo(val plot: String, val genre: String, val duration: String, val cast: String)

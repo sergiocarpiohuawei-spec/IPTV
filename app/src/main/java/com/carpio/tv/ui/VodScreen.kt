@@ -97,6 +97,8 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     var playlist by remember { mutableStateOf<Playlist?>(null) }
     var xtream by remember { mutableStateOf(true) }
     var loading by remember { mutableStateOf(false) }
+    var loaded by remember { mutableStateOf(false) }
+    var attempt by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var category by remember { mutableStateOf<String?>(null) }
     var query by remember { mutableStateOf("") }
@@ -113,7 +115,9 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
         xtream = app.repo.xtreamOf(p) != null
         if (!xtream) return@launch   // M3U: ya se cargó con la lista
         loading = true; error = null
-        runCatching { app.repo.refreshVod(p, kind) }.onFailure { error = "Error al actualizar: ${it.message}" }
+        runCatching { app.repo.refreshVod(p, kind) { n -> attempt = n } }
+            .onFailure { error = "No se pudo actualizar tras 10 intentos (${it.message}). Se muestra lo último guardado." }
+        loaded = true
         loading = false
     }
     // Se actualiza solo al entrar en la sección (o con el botón)
@@ -176,7 +180,11 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
         if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(8.dp),
             placeholder = { Text("Buscar en $title") }, singleLine = true,
             trailingIcon = { IconButton({ searching = false; query = "" }) { Icon(Icons.Default.Close, "Cerrar") } })
-        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
+        if (loading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
+            Text(if (attempt <= 1) "Cargando $title…" else "Cargando $title… (intento $attempt de 10)",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color.Gray, fontSize = 12.sp)
+        }
         error?.let { Text(it, Modifier.padding(12.dp), color = Accent) }
 
         if (category == null && query.isBlank()) {
@@ -194,7 +202,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                         }
                     }
                 }
-                if (cats.isEmpty() && !loading) item {
+                if (cats.isEmpty() && !loading && (loaded || !xtream)) item {
                     Text(if (xtream) "No hay $title en esta lista." else "No hay $title en esta lista M3U.", Modifier.padding(16.dp), color = Color.Gray)
                 }
                 items(cats, key = { it.groupName }) { f ->
@@ -308,6 +316,14 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, onPlay: (L
     }
 }
 
+/** "Alice in Borderland S01E03 - El juego" -> "El juego"; si no queda nada, "Episodio 3". */
+private fun episodeTitle(series: String, e: Repo.Episode): String {
+    var t = e.title.trim()
+    if (series.isNotBlank() && t.startsWith(series, ignoreCase = true)) t = t.substring(series.length)
+    t = t.replace(Regex("""(?i)\b[S]\d{1,2}\s*[E]\d{1,3}\b"""), "").trim().trim('-', ':', '·', '|', '.', ',').trim()
+    return t.ifBlank { "Episodio ${e.num}" }
+}
+
 @Composable
 private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progress>, onPlay: (List<PlayItem>, Int, Long) -> Unit, close: () -> Unit) {
     BackHandler { close() }
@@ -322,64 +338,106 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
     }
     val key = "${p.id}:${s.url}"
     val eps = data?.episodes ?: emptyList()
-    val seasons = remember(eps) { eps.map { it.season }.distinct() }
-    var season by remember(seasons) { mutableIntStateOf(seasons.firstOrNull() ?: 0) }
-    // Lista de reproducción: todos los episodios en orden, para pasar al siguiente
-    val all = remember(eps) { eps.map { PlayItem("${s.name} · T${it.season}E${it.num} ${it.title}".trim(), it.url, it.image ?: s.poster, key) } }
+    val seasons = remember(eps) { eps.groupBy { it.season }.map { it.key to it.value.size } }
+    var season by remember(seasons) { mutableIntStateOf(seasons.firstOrNull()?.first ?: 0) }
+    val all = remember(eps) { eps.map { PlayItem("${s.name} · T${it.season}E${it.num} ${episodeTitle(s.name, it)}", it.url, it.image ?: s.poster, key) } }
     val first = remember { FocusRequester() }
     LaunchedEffect(data) { if (data != null) { delay(100); runCatching { first.requestFocus() } } }
-    Row(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
-        Column(Modifier.width(if (app.isTv) 220.dp else 110.dp)) {
-            IconButton(close, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
-            Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF22252D))) {
-                if (s.poster != null) AsyncImage(s.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    val wide = app.isTv || cfg.screenWidthDp > cfg.screenHeightDp
+    val list = eps.withIndex().filter { it.value.season == season }
+
+    @Composable
+    fun Poster(m: Modifier) = Box(m.aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF22252D))) {
+        if (s.poster != null) AsyncImage(s.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    }
+    @Composable
+    fun Info(maxPlot: Int) {
+        Text(s.name, color = Color.White, fontSize = if (wide) 22.sp else 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        data?.info?.plot?.takeIf { it.isNotBlank() }?.let {
+            Text(it, Modifier.padding(top = 4.dp), color = Color(0xFFBBBBBB), fontSize = 13.sp, lineHeight = 17.sp, maxLines = maxPlot, overflow = TextOverflow.Ellipsis)
+        }
+        if (data == null && err == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
+        err?.let {
+            Text(it, Modifier.padding(top = 6.dp), color = Accent)
+            OutlinedButton({ data = null; attempt++ }, Modifier.tvFocus().focusRequester(first), colors = whiteBtn()) { Text("Reintentar") }
+        }
+    }
+    @Composable
+    fun SeasonItem(n: Int, count: Int, m: Modifier) {
+        val on = season == n
+        Row(m.clip(RoundedCornerShape(8.dp)).background(if (on) Accent.copy(alpha = 0.35f) else Color(0xFF1C1F27))
+            .tvFocus().clickable { season = n }.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Temporada $n", color = Color.White, fontSize = 14.sp)
+            Text("  $count ep.", color = Color.Gray, fontSize = 12.sp)
+        }
+    }
+    @Composable
+    fun Episodes(m: Modifier) = LazyColumn(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        items(list, key = { it.value.url }) { (i, e) ->
+            val pr = prog[e.url]
+            val watched = pr?.watched == true
+            Row(Modifier.fillMaxWidth().let { if (i == list.firstOrNull()?.index) it.focusRequester(first) else it }
+                .clip(RoundedCornerShape(8.dp)).background(Color(0xFF1C1F27)).tvFocus()
+                .clickable { onPlay(all, i, if (pr != null && !watched) pr.positionMs else 0) }
+                .padding(start = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                // Número del episodio (o ✓ si está visto)
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(17.dp)).background(if (watched) Accent else Color(0xFF2C303A)), contentAlignment = Alignment.Center) {
+                    if (watched) Icon(Icons.Default.Check, "Visto", Modifier.size(20.dp), tint = Color.White)
+                    else Text("${e.num}", color = Color.White, fontSize = 14.sp)
+                }
+                Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                    Text(episodeTitle(s.name, e), color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    when {
+                        watched -> Text("Visto", color = Accent, fontSize = 12.sp)
+                        pr != null && pr.positionMs > 0 -> {
+                            Text("Visto hasta ${fmtTime(pr.positionMs)}", color = Color.Gray, fontSize = 12.sp)
+                            if (pr.durationMs > 0) LinearProgressIndicator(progress = { (pr.positionMs.toFloat() / pr.durationMs).coerceIn(0f, 1f) },
+                                modifier = Modifier.padding(top = 3.dp).fillMaxWidth(0.6f).height(3.dp), color = Accent, trackColor = Color(0xFF2C303A))
+                        }
+                        else -> {}
+                    }
+                }
+                IconButton({
+                    scope.launch {
+                        app.db.progress().put(Progress(e.url, 0, pr?.durationMs ?: 0, !watched, System.currentTimeMillis(), all[i].title, all[i].poster, key))
+                    }
+                }, Modifier.size(40.dp).tvFocus()) {
+                    Icon(if (watched) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (watched) "Marcar no visto" else "Marcar visto",
+                        Modifier.size(20.dp), tint = Color.Gray)
+                }
             }
         }
-        Column(Modifier.padding(start = 16.dp).weight(1f)) {
-            Text(s.name, color = Color.White, fontSize = 22.sp, maxLines = 2)
-            data?.info?.plot?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color(0xFFDDDDDD), fontSize = 13.sp, maxLines = 3, overflow = TextOverflow.Ellipsis) }
-            if (data == null && err == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
-            err?.let {
-                Text(it, color = Accent)
-                OutlinedButton({ data = null; attempt++ }, Modifier.tvFocus().focusRequester(first), colors = whiteBtn()) { Text("Reintentar") }
-            }
-            if (seasons.size > 1) LazyRow(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                items(seasons) { n ->
-                    FilterChip(season == n, { season = n }, { Text("Temporada $n") }, Modifier.tvFocus(),
-                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = Accent.copy(alpha = 0.4f)))
+    }
+
+    if (wide) {
+        // Tele / horizontal: carátula y temporadas a la izquierda; título, sinopsis y capítulos a la derecha
+        Row(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
+            Column(Modifier.width(if (app.isTv) 200.dp else 170.dp).fillMaxHeight()) {
+                IconButton(close, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+                Poster(Modifier.fillMaxWidth())
+                LazyColumn(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(seasons) { (n, c) -> SeasonItem(n, c, Modifier.fillMaxWidth()) }
                 }
             }
-            val list = eps.withIndex().filter { it.value.season == season }
-            LazyColumn {
-                items(list, key = { it.value.url }) { (i, e) ->
-                    val pr = prog[e.url]
-                    ListItem(
-                        headlineContent = { Text("${e.num}. ${e.title}", maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = {
-                            when {
-                                pr?.watched == true -> Text("Visto", color = Accent)
-                                pr != null && pr.positionMs > 0 -> Text("Visto hasta ${fmtTime(pr.positionMs)}", color = Color.Gray)
-                                else -> {}
-                            }
-                        },
-                        leadingContent = { Icon(if (pr?.watched == true) Icons.Default.CheckCircle else Icons.Default.PlayCircle, null,
-                            tint = if (pr?.watched == true) Accent else Color.White) },
-                        trailingContent = {
-                            // Marcar / desmarcar visto
-                            IconButton({
-                                scope.launch {
-                                    app.db.progress().put(Progress(e.url, 0, pr?.durationMs ?: 0, !(pr?.watched ?: false),
-                                        System.currentTimeMillis(), all[i].title, all[i].poster, key))
-                                }
-                            }, Modifier.tvFocus()) { Icon(if (pr?.watched == true) Icons.Default.VisibilityOff else Icons.Default.Visibility, "Marcar visto") }
-                        },
-                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                        modifier = Modifier.let { if (i == list.firstOrNull()?.index) it.focusRequester(first) else it }.tvFocus().clickable {
-                            onPlay(all, i, if (pr != null && !pr.watched) pr.positionMs else 0)
-                        }
-                    )
-                }
+            Column(Modifier.padding(start = 20.dp).weight(1f)) {
+                Info(3)
+                Spacer(Modifier.height(10.dp))
+                Episodes(Modifier.fillMaxSize())
             }
+        }
+    } else {
+        // Móvil vertical: cabecera (carátula + título), temporadas debajo y capítulos a todo el ancho
+        Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 12.dp)) {
+            IconButton(close, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+            Row {
+                Poster(Modifier.width(100.dp))
+                Column(Modifier.padding(start = 12.dp).weight(1f)) { Info(5) }
+            }
+            if (seasons.isNotEmpty()) LazyRow(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(seasons) { (n, c) -> SeasonItem(n, c, Modifier) }
+            }
+            Episodes(Modifier.fillMaxSize())
         }
     }
 }
@@ -411,8 +469,9 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     var buffered by remember { mutableLongStateOf(0L) }
     var controls by remember { mutableStateOf(true) }
     var touch by remember { mutableIntStateOf(0) }
-    var sel by remember { mutableIntStateOf(1) } // 0 −10 s, 1 pausa, 2 +30 s, 3 audio, 4 info
+    var sel by remember { mutableIntStateOf(1) } // 0 −10 s, 1 pausa, 2 +30 s, 3 audio, 4 subtítulos, 5 info
     var audio by remember { mutableStateOf(false) }
+    var subs by remember { mutableStateOf(false) }
 
     fun progressOf(item: PlayItem, ended: Boolean): Progress {
         val d = player.duration.takeIf { it > 0 } ?: 0
@@ -470,8 +529,9 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
-    fun act(i: Int) = when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); 3 -> { audio = true }; else -> { info = !info; touch++ } }
-    if (audio) AudioTrackDialog(player) { audio = false; touch++; scope.launch { delay(150); runCatching { focus.requestFocus() } } }
+    fun act(i: Int) = when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); 3 -> { audio = true }; 4 -> { subs = true }; else -> { info = !info; touch++ } }
+    if (audio || subs) TrackDialog(player, if (audio) androidx.media3.common.C.TRACK_TYPE_AUDIO else androidx.media3.common.C.TRACK_TYPE_TEXT) {
+        audio = false; subs = false; touch++; scope.launch { delay(150); runCatching { focus.requestFocus() } } }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
             // Atrás del mando: salir siempre de la reproducción (se gestiona aquí, antes que nada)
@@ -487,7 +547,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                 controls = true; touch++
                 when (e.nativeKeyEvent.keyCode) {
                     android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { if (wasHidden) seek(-10_000) else sel = (sel - 1).coerceAtLeast(0); true }
-                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { if (wasHidden) seek(30_000) else sel = (sel + 1).coerceAtMost(4); true }
+                    android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> { if (wasHidden) seek(30_000) else sel = (sel + 1).coerceAtMost(5); true }
                     android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> { if (!wasHidden) act(sel); true }
                     android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, android.view.KeyEvent.KEYCODE_MEDIA_PLAY, android.view.KeyEvent.KEYCODE_MEDIA_PAUSE -> { togglePause(); true }
                     android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> { seek(-10_000); true }
@@ -531,7 +591,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text("${fmtTime(pos)} / ${fmtTime(dur)}   ·   cargado ${(buffered - pos).coerceAtLeast(0) / 1000} s", color = Color.White, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                    listOf(Icons.Default.Replay10, if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, Icons.Default.Forward30, Icons.Default.Audiotrack, Icons.Default.Info)
+                    listOf(Icons.Default.Replay10, if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, Icons.Default.Forward30, Icons.Default.Audiotrack, Icons.Default.ClosedCaption, Icons.Default.Info)
                         .forEachIndexed { i, ic ->
                             val on = app.isTv && sel == i
                             FilledIconButton({ sel = i; act(i) }, Modifier.padding(start = 10.dp).size(52.dp),
@@ -562,20 +622,23 @@ private fun vodTech(p: ExoPlayer, net: NetStats, url: String): String {
     return sb.toString()
 }
 
-/** Elegir pista de audio (idiomas) de la peli o episodio. */
+/** Elegir pista de audio o de subtítulos de la peli o episodio. */
 @OptIn(UnstableApi::class)
 @Composable
-private fun AudioTrackDialog(player: ExoPlayer, close: () -> Unit) {
-    data class T(val group: androidx.media3.common.TrackGroup, val index: Int, val label: String, val selected: Boolean)
-    var tick by remember { mutableIntStateOf(0) }
-    val tracks = remember(tick) {
+private fun TrackDialog(player: ExoPlayer, type: Int, close: () -> Unit) {
+    val text = type == androidx.media3.common.C.TRACK_TYPE_TEXT
+    data class T(val group: androidx.media3.common.TrackGroup?, val index: Int, val label: String, val selected: Boolean)
+    val tracks = remember {
         val out = ArrayList<T>()
-        player.currentTracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_AUDIO }.forEach { g ->
+        val groups = player.currentTracks.groups.filter { it.type == type }
+        if (text) out += T(null, 0, "Desactivados", groups.none { g -> (0 until g.length).any { g.isTrackSelected(it) } })
+        groups.forEach { g ->
             for (i in 0 until g.length) {
                 val f = g.getTrackFormat(i)
                 val lang = f.language?.let { java.util.Locale(it).getDisplayLanguage(java.util.Locale("es")).replaceFirstChar { c -> c.uppercase() } }
-                val codec = f.sampleMimeType?.substringAfter('/')?.uppercase()
-                val parts = listOfNotNull(f.label, lang, codec, if (f.channelCount > 0) "${f.channelCount} canales" else null)
+                val codec = if (text) null else f.sampleMimeType?.substringAfter('/')?.uppercase()
+                val parts = listOfNotNull(f.label, lang, codec, if (!text && f.channelCount > 0) "${f.channelCount} canales" else null,
+                    if (text && (f.selectionFlags and androidx.media3.common.C.SELECTION_FLAG_FORCED) != 0) "forzados" else null)
                 out += T(g.mediaTrackGroup, i, parts.joinToString(" · ").ifBlank { "Pista ${out.size + 1}" }, g.isTrackSelected(i))
             }
         }
@@ -585,18 +648,20 @@ private fun AudioTrackDialog(player: ExoPlayer, close: () -> Unit) {
     LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
     AlertDialog(
         onDismissRequest = close,
-        icon = { Icon(Icons.Default.Audiotrack, null) },
-        title = { Text("Pista de audio") },
+        icon = { Icon(if (text) Icons.Default.ClosedCaption else Icons.Default.Audiotrack, null) },
+        title = { Text(if (text) "Subtítulos" else "Pista de audio") },
         text = {
             val view = androidx.compose.ui.platform.LocalView.current
             LaunchedEffect(Unit) { (view.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window?.setDimAmount(0f) }
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (tracks.isEmpty()) Text("Esta peli no tiene pistas de audio para elegir.")
+                if (tracks.size <= (if (text) 1 else 0)) Text(if (text) "Este vídeo no trae subtítulos." else "Este vídeo no tiene pistas de audio para elegir.")
                 val focusIdx = tracks.indexOfFirst { it.selected }.coerceAtLeast(0)
                 tracks.forEachIndexed { i, t ->
                     Row(Modifier.fillMaxWidth().let { if (i == focusIdx) it.focusRequester(first) else it }.tvFocus().clickable {
-                        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                            .setOverrideForType(androidx.media3.common.TrackSelectionOverride(t.group, t.index)).build()
+                        val b = player.trackSelectionParameters.buildUpon()
+                        if (t.group == null) b.setTrackTypeDisabled(type, true).clearOverridesOfType(type)
+                        else b.setTrackTypeDisabled(type, false).setOverrideForType(androidx.media3.common.TrackSelectionOverride(t.group, t.index))
+                        player.trackSelectionParameters = b.build()
                         close()
                     }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         RadioButton(t.selected, null, colors = RadioButtonDefaults.colors(selectedColor = Accent))
