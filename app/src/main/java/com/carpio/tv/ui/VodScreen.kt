@@ -353,11 +353,12 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
     var data by remember { mutableStateOf(cache[s.url]) }
     var err by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
+    var tryN by remember { mutableIntStateOf(1) }
     LaunchedEffect(s, attempt) {
         if (data != null && attempt == 0) return@LaunchedEffect
         err = null
-        runCatching { app.repo.seriesInfo(p, s) }.onSuccess { data = it; cache[s.url] = it; if (it.episodes.isEmpty()) err = "Esta serie no tiene episodios en el servidor." }
-            .onFailure { err = "No se pudo cargar: ${it.message}" }
+        runCatching { app.repo.seriesInfo(p, s) { n -> tryN = n } }.onSuccess { data = it; cache[s.url] = it; if (it.episodes.isEmpty()) err = "Esta serie no tiene episodios en el servidor." }
+            .onFailure { err = "El servidor no ha respondido tras 6 intentos (${it.message}). Prueba más tarde o pulsa Reintentar." }
     }
     val key = "${p.id}:${s.url}"
     val eps = data?.episodes ?: emptyList()
@@ -381,7 +382,11 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
         data?.info?.plot?.takeIf { it.isNotBlank() }?.let {
             Text(it, Modifier.padding(top = 4.dp), color = Color(0xFFBBBBBB), fontSize = 13.sp, lineHeight = 17.sp, maxLines = maxPlot, overflow = TextOverflow.Ellipsis)
         }
-        if (data == null && err == null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
+        if (data == null && err == null) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().padding(top = 8.dp), color = Accent)
+            Text(if (tryN <= 1) "Cargando episodios…" else "El servidor no responde, reintentando… (intento $tryN de 6)",
+                Modifier.padding(top = 4.dp), color = Color.Gray, fontSize = 12.sp)
+        }
         err?.let {
             Text(it, Modifier.padding(top = 6.dp), color = Accent)
             OutlinedButton({ data = null; attempt++ }, Modifier.tvFocus().focusRequester(first), colors = whiteBtn()) { Text("Reintentar") }

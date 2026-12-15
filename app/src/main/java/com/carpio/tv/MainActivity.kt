@@ -30,7 +30,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { CarpioTheme { AppRoot(this) } }
+        setContent {
+            // Letra del sistema muy grande: se limita a +10 % para que no se descuadre la app
+            val d = androidx.compose.ui.platform.LocalDensity.current
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+                androidx.compose.ui.unit.Density(d.density, d.fontScale.coerceAtMost(1.1f))) {
+                CarpioTheme { AppRoot(this) }
+            }
+        }
     }
 
     override fun onUserLeaveHint() {

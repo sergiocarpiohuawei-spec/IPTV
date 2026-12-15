@@ -1,8 +1,13 @@
 {
- "versionCode": 60,
- "versionName": "1.25",
- "notes": "Pelis/series con formato no reconocido: se prueban otros formatos automáticamente",
+ "versionCode": 61,
+ "versionName": "1.26",
+ "notes": "Series: si el servidor no responde se reintenta hasta 6 veces mostrando el intento; tamaño de letra limitado para que no se descuadre",
  "history": [
+  {
+   "code": 61,
+   "name": "1.26",
+   "notes": "Series: si el servidor no responde se reintenta hasta 6 veces mostrando el intento; tamaño de letra limitado para que no se descuadre"
+  },
   {
    "code": 60,
    "name": "1.25",

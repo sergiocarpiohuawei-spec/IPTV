@@ -273,14 +273,31 @@ class Repo(private val db: AppDb) {
     data class SeriesData(val info: VodInfo?, val episodes: List<Episode>)
 
     /** Temporadas y episodios de una serie: Xtream por API, M3U desde la base de datos. */
-    suspend fun seriesInfo(p0: Playlist, v: Vod): SeriesData = withContext(Dispatchers.IO) {
+    /** Cliente con tiempo máximo por petición: si el servidor se queda colgado, se corta y se reintenta. */
+    private val quick = http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build()
+
+    suspend fun seriesInfo(p0: Playlist, v: Vod, onAttempt: (Int) -> Unit = {}): SeriesData = withContext(Dispatchers.IO) {
         val p = xtreamOf(p0)
         if (p == null || v.series.isNotEmpty()) {
             val eps = db.vod().episodes(p0.id, v.series.ifBlank { v.name })
             return@withContext SeriesData(null, eps.map { Episode(it.season, it.episode, it.name, it.url, it.poster) })
         }
         val b = base(p)
-        val j = JSONObject(retry { getText("$b/player_api.php?username=${enc(p.username)}&password=${enc(p.password)}&action=get_series_info&series_id=${v.url}") })
+        val url = "$b/player_api.php?username=${enc(p.username)}&password=${enc(p.password)}&action=get_series_info&series_id=${v.url}"
+        // Hasta 6 intentos de 20 s como máximo cada uno
+        var got: JSONObject? = null; var last: Throwable? = null
+        for (n in 1..6) {
+            onAttempt(n)
+            try {
+                val txt = quick.newCall(Request.Builder().url(url).header("User-Agent", USER_AGENT).build()).execute().use { r ->
+                    if (!r.isSuccessful) error("HTTP ${r.code}"); r.body!!.string()
+                }
+                val o = JSONObject(txt)
+                if (o.opt("episodes") == null) error("respuesta sin episodios")
+                got = o; break
+            } catch (e: Throwable) { last = e; kotlinx.coroutines.delay(1000L * n) }
+        }
+        val j = got ?: throw (last ?: IllegalStateException("sin respuesta"))
         val i = j.optJSONObject("info") ?: JSONObject()
         val info = VodInfo(i.optString("plot"), i.optString("genre"), "", i.optString("cast"))
         val eps = ArrayList<Episode>()
