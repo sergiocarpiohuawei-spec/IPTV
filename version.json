@@ -1,8 +1,13 @@
 {
- "versionCode": 62,
- "versionName": "1.27",
- "notes": "Móvil en horizontal: TV, Películas y Series en fila, con el texto visible",
+ "versionCode": 63,
+ "versionName": "1.28",
+ "notes": "Nuevo menú TV / Películas / Series estilo banner",
  "history": [
+  {
+   "code": 63,
+   "name": "1.28",
+   "notes": "Nuevo menú TV / Películas / Series estilo banner"
+  },
   {
    "code": 62,
    "name": "1.27",

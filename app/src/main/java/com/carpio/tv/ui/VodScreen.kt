@@ -4,6 +4,7 @@ import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -68,17 +69,28 @@ fun HomeScreen(app: App, id: Long, go: (Screen) -> Unit, back: () -> Unit) {
             Triple("Películas", Icons.Default.Movie) { go(Screen.Vod(id, "movie")) },
             Triple("Series", Icons.Default.VideoLibrary) { go(Screen.Vod(id, "series")) },
         )
+        // Estilo "banner": degradado por sección, icono gigante de fondo y texto grande abajo a la izquierda
+        val subs = listOf("Canales en vivo", "Estrenos y catálogo", "Temporadas y episodios")
+        val grads = listOf(Color(0xFFB71C1C), Color(0xFF37474F), Color(0xFF4A148C))
         @Composable
         fun Tile(i: Int, m: Modifier) {
             val (t, ic, on) = tiles[i]
-            Card(
-                onClick = on,
-                modifier = m.let { if (i == 0) it.focusRequester(first) else it }.tvFocus().padding(10.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1C1F27))
+            var focused by remember { mutableStateOf(false) }
+            Box(
+                m.padding(10.dp)
+                    .let { if (i == 0) it.focusRequester(first) else it }
+                    .onFocusChanged { focused = it.isFocused }
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(grads[i], Color(0xFF1C1F27))))
+                    .border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(20.dp))
+                    .clickable(onClick = on)
             ) {
-                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                    Icon(ic, null, Modifier.size(56.dp), tint = Accent)
-                    Text(t, Modifier.padding(top = 10.dp), color = Color.White, fontSize = 22.sp)
+                Icon(ic, null, Modifier.align(Alignment.TopEnd).offset(x = 24.dp, y = (-12).dp).size(if (app.isTv) 200.dp else 150.dp),
+                    tint = Color.White.copy(alpha = 0.18f))
+                Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
+                    Text(t, color = Color.White, fontSize = if (app.isTv) 30.sp else 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(subs[i], color = Color(0xFFCCCCCC), fontSize = 14.sp, maxLines = 1)
                 }
             }
         }
