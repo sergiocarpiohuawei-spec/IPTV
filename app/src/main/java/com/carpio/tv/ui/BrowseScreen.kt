@@ -1,6 +1,7 @@
 package com.carpio.tv.ui
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.media.AudioManager
@@ -96,6 +97,16 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     }
     pinTarget?.let { ch ->
         val isPinned = ch.name in pinnedNames
+        // Mando: el OK que abrió el diálogo sigue pulsado; se ignora hasta soltarlo para no cerrarlo sin querer
+        var armed by remember(ch) { mutableStateOf(false) }
+        val okFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+        LaunchedEffect(ch) { kotlinx.coroutines.delay(150); runCatching { okFocus.requestFocus() }; kotlinx.coroutines.delay(1200); armed = true }
+        val guard = Modifier.onPreviewKeyEvent { e ->
+            val k = e.nativeKeyEvent.keyCode
+            if (k != android.view.KeyEvent.KEYCODE_DPAD_CENTER && k != android.view.KeyEvent.KEYCODE_ENTER) false
+            else if (armed) false
+            else { if (e.nativeKeyEvent.action == android.view.KeyEvent.ACTION_UP) armed = true; true }
+        }
         AlertDialog(
             onDismissRequest = { pinTarget = null },
             title = { Text(ch.name) },
@@ -108,9 +119,9 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                         else d.insert(com.carpio.tv.data.Pinned(playlistId = id, name = ch.name, groupName = ch.groupName, pos = d.nextPos(id)))
                     }
                     pinTarget = null
-                }, Modifier.tvFocus()) { Text(if (isPinned) "Quitar" else "Fijar") }
+                }, guard.focusRequester(okFocus).tvFocus()) { Text(if (isPinned) "Quitar" else "Fijar") }
             },
-            dismissButton = { TextButton({ pinTarget = null }, Modifier.tvFocus()) { Text("Cancelar", color = Color.White) } }
+            dismissButton = { TextButton({ pinTarget = null }, guard.tvFocus()) { Text("Cancelar", color = Color.White) } }
         )
     }
     val channels by remember(folder, query) {
@@ -289,7 +300,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall)
         }
         // Tele: columna de canales fijos a la derecha
-        if (app.isTv) Column(Modifier.width(280.dp).fillMaxHeight()) {
+        if (app.isTv && folder == null && query.isBlank()) Column(Modifier.width(280.dp).fillMaxHeight()) {
             if (pinned.isEmpty()) Text("Canales fijos\n\nMantén pulsado OK sobre un canal para fijarlo", Modifier.padding(12.dp),
                 color = Color.Gray, style = MaterialTheme.typography.bodySmall)
             else PinnedStrip(pinned, resolved, ctl.current?.name, horizontal = false, modifier = Modifier.fillMaxSize(),
@@ -548,7 +559,7 @@ fun PlayerOptionsDialog(
             }
         },
         confirmButton = {
-            Button({ if (v != ctl.bufferSeconds) onBuffer(v); close() }, Modifier.tvFocus()) { Text("Aplicar") }
+            Button({ if (v != ctl.bufferSeconds) onBuffer(v); close() }, Modifier.tvFocus()) { Text("OK") }
         },
         dismissButton = { TextButton(close, Modifier.tvFocus(), colors = whiteBtn()) { Text("Cancelar") } },
         containerColor = Color(0xB31C1F27), iconContentColor = Accent,
@@ -631,20 +642,25 @@ fun RadioSection(ctl: PlayerController) {
     var ms by remember { mutableIntStateOf(prefs.radioDelayMs) }
     var secs by remember { mutableStateOf(fmtSecs(ms)) }
     fun apply(x: Int) { ms = x; secs = fmtSecs(x); prefs.radioDelayMs = x; r.setDelay(x) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    // Toda la fila es pulsable: con el mando se llega bajando, sin apuntar al interruptor
+    Row(Modifier.fillMaxWidth().tvFocus().clickable { ctl.useRadio(!r.on, com.carpio.tv.data.Prefs.DEFAULT_RADIO, prefs.radioDelayMs) }
+        .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Text("Audio de Onda Cero (radio)", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Switch(r.on, { ctl.useRadio(it, com.carpio.tv.data.Prefs.DEFAULT_RADIO, prefs.radioDelayMs) }, Modifier.tvFocus())
+        Switch(r.on, null)
     }
     Text("Desfase: ${fmtSecs(ms)} s  (positivo = retrasa, negativo = adelanta)", style = MaterialTheme.typography.bodySmall)
     // Flechas para bajar/subir de 0,5 en 0,5 s y casilla para escribirlo a mano
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         OutlinedButton({ apply(ms - 500) }, Modifier.tvFocus(), colors = whiteBtn()) { Icon(Icons.Default.KeyboardArrowDown, "Bajar") }
-        OutlinedTextField(secs, { secs = it.filter { c -> c.isDigit() || c in "-.," } }, Modifier.width(110.dp),
+        // Tele: solo flechas (escribir con el mando es incómodo)
+        if (app.isTv) Text("${fmtSecs(ms)} s", Modifier.width(90.dp), color = Color.White,
+            style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        else OutlinedTextField(secs, { secs = it.filter { c -> c.isDigit() || c in "-.," } }, Modifier.width(110.dp),
             singleLine = true, label = { Text("Segundos") })
         OutlinedButton({ apply(ms + 500) }, Modifier.tvFocus(), colors = whiteBtn()) { Icon(Icons.Default.KeyboardArrowUp, "Subir") }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button({ apply(((secs.replace(',', '.').toFloatOrNull() ?: 0f) * 1000).toInt()) }, Modifier.tvFocus()) { Text("Aplicar lo escrito") }
+        if (!app.isTv) Button({ apply(((secs.replace(',', '.').toFloatOrNull() ?: 0f) * 1000).toInt()) }, Modifier.tvFocus()) { Text("Aplicar") }
         TextButton({ apply(0) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("Poner a 0") }
     }
     if (r.on && r.delayMs != ms) Text("Aplicado: ${fmtSecs(r.delayMs)} s (límite de la emisora)", style = MaterialTheme.typography.bodySmall)
