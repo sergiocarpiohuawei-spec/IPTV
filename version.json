@@ -1,8 +1,13 @@
 {
- "versionCode": 58,
- "versionName": "1.23",
- "notes": "Tocar el logo dentro de una lista vuelve al menú TV / Pelis / Series",
+ "versionCode": 59,
+ "versionName": "1.24",
+ "notes": "Al salir de una peli, serie o episodio se vuelve al mismo sitio de la lista, con esa marcada",
  "history": [
+  {
+   "code": 59,
+   "name": "1.24",
+   "notes": "Al salir de una peli, serie o episodio se vuelve al mismo sitio de la lista, con esa marcada"
+  },
   {
    "code": 58,
    "name": "1.23",

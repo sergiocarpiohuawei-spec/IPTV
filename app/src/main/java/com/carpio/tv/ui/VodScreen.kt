@@ -109,6 +109,15 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     var playing by remember { mutableStateOf<Pair<List<PlayItem>, Int>?>(null) }
     var resumeAt by remember { mutableLongStateOf(0L) }
     val title = if (kind == "movie") "Películas" else "Series"
+    // Se guardan aquí para volver al mismo sitio al salir de una peli o serie
+    val gridState = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+    val catState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val epState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var lastId by remember { mutableLongStateOf(-1L) }
+    var lastEp by remember { mutableStateOf<String?>(null) }
+    val itemFocus = remember { FocusRequester() }
+    val seriesCache = remember { mutableStateMapOf<String, Repo.SeriesData>() }
+    val seasonSel = remember { mutableStateMapOf<String, Int>() }
 
     fun refresh() = scope.launch {
         val p = app.db.playlists().get(id) ?: return@launch
@@ -143,6 +152,10 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
             .sortedByDescending { it.updated }
     }
 
+    LaunchedEffect(category, query) { gridState.scrollToItem(0) }
+    // Al volver de la peli/serie: foco en la que se eligió
+    val atList = playing == null && detail == null && series == null
+    LaunchedEffect(atList) { if (atList && lastId >= 0) { delay(150); runCatching { itemFocus.requestFocus() } } }
     playing?.let { (list, start) ->
         VodPlayer(act, app, list, start, resumeAt) {
             // Pelis: al salir se vuelve al listado (no a la ficha); series: a sus episodios
@@ -151,7 +164,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
         }
         return
     }
-    series?.let { s -> playlist?.let { p -> SeriesScreen(app, p, s, prog, onPlay = { l, i, pos -> resumeAt = pos; playing = l to i }) { series = null }; return } }
+    series?.let { s -> playlist?.let { p -> SeriesScreen(app, p, s, prog, seriesCache, seasonSel, epState, lastEp, onPlay = { l, i, pos -> lastEp = l[i].url; resumeAt = pos; playing = l to i }) { series = null }; return } }
     detail?.let { v -> playlist?.let { p -> MovieDetail(app, p, v, prog[v.url], onPlay = { pos -> resumeAt = pos; playing = listOf(PlayItem(v.name, v.url, v.poster)) to 0 }) { detail = null }; return } }
 
     BackHandler {
@@ -189,7 +202,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
         error?.let { Text(it, Modifier.padding(12.dp), color = Accent) }
 
         if (category == null && query.isBlank()) {
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), state = catState) {
                 if (cont.isNotEmpty()) {
                     item { Text("Continuar viendo", Modifier.padding(start = 16.dp, top = 8.dp), color = Color.White, fontWeight = null) }
                     item {
@@ -218,6 +231,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
         } else {
             // Rejilla de carátulas: 10 por fila en la tele
             LazyVerticalGrid(
+                state = gridState,
                 columns = if (app.isTv) GridCells.Fixed(10) else GridCells.Adaptive(105.dp),
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(if (app.isTv) 24.dp else 8.dp),
@@ -225,7 +239,10 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(items, key = { it.id }) { v ->
-                    PosterCard(v.name, v.poster, if (v.kind == "movie") prog[v.url] else null, Modifier, small = app.isTv) {
+                    PosterCard(v.name, v.poster, if (v.kind == "movie") prog[v.url] else null,
+                        if (v.id == lastId) Modifier.focusRequester(itemFocus) else Modifier, small = app.isTv) {
+                        if (v.kind != "movie" && v.id != lastId) { lastEp = null; scope.launch { epState.scrollToItem(0) } }
+                        lastId = v.id
                         if (v.kind == "movie") detail = v else series = v
                     }
                 }
@@ -327,21 +344,26 @@ private fun episodeTitle(series: String, e: Repo.Episode): String {
 }
 
 @Composable
-private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progress>, onPlay: (List<PlayItem>, Int, Long) -> Unit, close: () -> Unit) {
+private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progress>, cache: MutableMap<String, Repo.SeriesData>,
+                         seasonSel: MutableMap<String, Int>, epState: androidx.compose.foundation.lazy.LazyListState, lastEp: String?,
+                         onPlay: (List<PlayItem>, Int, Long) -> Unit, close: () -> Unit) {
     BackHandler { close() }
     val scope = rememberCoroutineScope()
-    var data by remember { mutableStateOf<Repo.SeriesData?>(null) }
+    // Lo ya cargado se reutiliza al volver de un episodio
+    var data by remember { mutableStateOf(cache[s.url]) }
     var err by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     LaunchedEffect(s, attempt) {
+        if (data != null && attempt == 0) return@LaunchedEffect
         err = null
-        runCatching { app.repo.seriesInfo(p, s) }.onSuccess { data = it; if (it.episodes.isEmpty()) err = "Esta serie no tiene episodios en el servidor." }
+        runCatching { app.repo.seriesInfo(p, s) }.onSuccess { data = it; cache[s.url] = it; if (it.episodes.isEmpty()) err = "Esta serie no tiene episodios en el servidor." }
             .onFailure { err = "No se pudo cargar: ${it.message}" }
     }
     val key = "${p.id}:${s.url}"
     val eps = data?.episodes ?: emptyList()
     val seasons = remember(eps) { eps.groupBy { it.season }.map { it.key to it.value.size } }
-    var season by remember(seasons) { mutableIntStateOf(seasons.firstOrNull()?.first ?: 0) }
+    var season by remember(seasons) { mutableIntStateOf(seasonSel[s.url]?.takeIf { n -> seasons.any { it.first == n } } ?: seasons.firstOrNull()?.first ?: 0) }
+    LaunchedEffect(season) { seasonSel[s.url] = season }
     val all = remember(eps) { eps.map { PlayItem("${s.name} · T${it.season}E${it.num} ${episodeTitle(s.name, it)}", it.url, it.image ?: s.poster, key) } }
     val first = remember { FocusRequester() }
     LaunchedEffect(data) { if (data != null) { delay(100); runCatching { first.requestFocus() } } }
@@ -375,13 +397,14 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
         }
     }
     @Composable
-    fun Episodes(m: Modifier) = LazyColumn(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    fun Episodes(m: Modifier) = LazyColumn(m, state = epState, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items(list, key = { it.value.url }) { (i, e) ->
             val pr = prog[e.url]
             val watched = pr?.watched == true
-            Row(Modifier.fillMaxWidth().let { if (i == list.firstOrNull()?.index) it.focusRequester(first) else it }
+            val focusIdx = list.firstOrNull { it.value.url == lastEp }?.index ?: list.firstOrNull()?.index
+            Row(Modifier.fillMaxWidth().let { if (i == focusIdx) it.focusRequester(first) else it }
                 .clip(RoundedCornerShape(8.dp)).background(Color(0xFF1C1F27)).tvFocus()
-                .clickable { onPlay(all, i, if (pr != null && !watched) pr.positionMs else 0) }
+                .clickable { seasonSel[s.url] = season; onPlay(all, i, if (pr != null && !watched) pr.positionMs else 0) }
                 .padding(start = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 // Número del episodio (o ✓ si está visto)
                 Box(Modifier.size(34.dp).clip(RoundedCornerShape(17.dp)).background(if (watched) Accent else Color(0xFF2C303A)), contentAlignment = Alignment.Center) {
