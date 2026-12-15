@@ -186,7 +186,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                     item {
                         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(cont, key = { it.url }) { pr ->
-                                PosterCard(pr.title, pr.poster, pr, Modifier.width(if (app.isTv) 80.dp else 100.dp)) {
+                                ContinueCard(pr, app.isTv, onRemove = { scope.launch { app.db.progress().remove(pr.url) } }) {
                                     resumeAt = pr.positionMs
                                     playing = listOf(PlayItem(pr.title, pr.url, pr.poster, pr.seriesKey)) to 0
                                 }
@@ -216,8 +216,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(items, key = { it.id }) { v ->
-                    PosterCard(v.name, v.poster, if (v.kind == "movie") prog[v.url] else null, Modifier,
-                        sub = listOf(v.year, v.rating.takeIf { it.isNotBlank() }?.let { "★ $it" } ?: "").filter { it.isNotBlank() }.joinToString("  ")) {
+                    PosterCard(v.name, v.poster, if (v.kind == "movie") prog[v.url] else null, Modifier, small = app.isTv) {
                         if (v.kind == "movie") detail = v else series = v
                     }
                 }
@@ -227,7 +226,28 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
 }
 
 @Composable
-private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: Modifier, sub: String = "", onClick: () -> Unit) {
+private fun ContinueCard(pr: Progress, tv: Boolean, onRemove: () -> Unit, onClick: () -> Unit) {
+    // Carátula a la izquierda, título a la derecha y aspa para quitarla de "Continuar viendo"
+    Box(Modifier.width(if (tv) 250.dp else 230.dp)) {
+        Row(Modifier.fillMaxWidth().tvFocus().clip(RoundedCornerShape(6.dp)).background(Color(0xFF1C1F27)).clickable(onClick = onClick).padding(4.dp)) {
+            Box(Modifier.width(if (tv) 60.dp else 64.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(4.dp)).background(Color(0xFF22252D))) {
+                if (pr.poster != null) AsyncImage(pr.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                if (pr.durationMs > 0) LinearProgressIndicator(progress = { (pr.positionMs.toFloat() / pr.durationMs).coerceIn(0f, 1f) },
+                    modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(3.dp), color = Accent, trackColor = Color(0x66000000))
+            }
+            Column(Modifier.padding(start = 8.dp, end = 28.dp)) {
+                Text(pr.title, color = Color.White, fontSize = if (tv) 11.sp else 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Text(fmtTime(pr.positionMs) + if (pr.durationMs > 0) " / " + fmtTime(pr.durationMs) else "", color = Color.Gray, fontSize = 11.sp)
+            }
+        }
+        IconButton(onRemove, Modifier.align(Alignment.TopEnd).size(30.dp).tvFocus()) {
+            Icon(Icons.Default.Close, "Quitar de continuar viendo", Modifier.size(18.dp), tint = Color.White)
+        }
+    }
+}
+
+@Composable
+private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: Modifier, sub: String = "", small: Boolean = false, onClick: () -> Unit) {
     Column(modifier.tvFocus().clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(4.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(Color(0xFF22252D)),
             contentAlignment = Alignment.Center) {
@@ -238,7 +258,8 @@ private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: 
                 progress = { (pr.positionMs.toFloat() / pr.durationMs).coerceIn(0f, 1f) },
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp), color = Accent, trackColor = Color(0x66000000))
         }
-        Text(title, color = Color.White, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        Text(title, color = Color.White, fontSize = if (small) 9.sp else 12.sp, lineHeight = if (small) 11.sp else 15.sp,
+            maxLines = if (small) 3 else 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
         if (sub.isNotBlank()) Text(sub, color = Color.Gray, fontSize = 11.sp, maxLines = 1)
     }
 }

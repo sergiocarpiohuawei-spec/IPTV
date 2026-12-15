@@ -1,8 +1,13 @@
 {
- "versionCode": 51,
- "versionName": "1.16",
- "notes": "Atrás del mando sale de la reproducción de pelis y series",
+ "versionCode": 52,
+ "versionName": "1.17",
+ "notes": "Continuar viendo con título a la derecha y aspa para quitar; sin puntuación en listados; títulos más pequeños en TV",
  "history": [
+  {
+   "code": 52,
+   "name": "1.17",
+   "notes": "Continuar viendo con título a la derecha y aspa para quitar; sin puntuación en listados; títulos más pequeños en TV"
+  },
   {
    "code": 51,
    "name": "1.16",
