@@ -649,7 +649,7 @@ fun RadioSection(ctl: PlayerController) {
         Switch(r.on, null)
     }
     Text("Desfase (derecha = radio más tarde, izquierda = más pronto)", style = MaterialTheme.typography.bodySmall)
-    // Barra: −10 s a +30 s en pasos de 0,5 s. Con el mando: ◀ ▶ sobre la barra.
+    // Barra: −10 s a +60 s en pasos de 0,5 s. Con el mando: ◀ ▶ sobre la barra.
     var drag by remember { mutableFloatStateOf(ms / 1000f) }
     LaunchedEffect(ms) { drag = ms / 1000f }
     var pending by remember { mutableStateOf<Int?>(null) }
@@ -661,18 +661,18 @@ fun RadioSection(ctl: PlayerController) {
             value = drag,
             onValueChange = { drag = (Math.round(it * 2) / 2f) },
             onValueChangeFinished = { apply((drag * 1000).toInt()) },
-            valueRange = -10f..30f,
+            valueRange = -10f..60f,
             modifier = Modifier.weight(1f).padding(horizontal = 6.dp).tvFocus().onPreviewKeyEvent { e ->
                 val k = e.nativeKeyEvent.keyCode
                 val step = when (k) { android.view.KeyEvent.KEYCODE_DPAD_LEFT -> -0.5f; android.view.KeyEvent.KEYCODE_DPAD_RIGHT -> 0.5f; else -> return@onPreviewKeyEvent false }
                 if (e.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN) {
-                    drag = (drag + step).coerceIn(-10f, 30f); secs = fmtSecs((drag * 1000).toInt()); pending = (drag * 1000).toInt()
+                    drag = (drag + step).coerceIn(-10f, 60f); secs = fmtSecs((drag * 1000).toInt()); pending = (drag * 1000).toInt()
                 }
                 true
             },
             colors = SliderDefaults.colors(thumbColor = Accent, activeTrackColor = Accent)
         )
-        Text("+30", color = Color.Gray, fontSize = 12.sp)
+        Text("+60", color = Color.Gray, fontSize = 12.sp)
     }
     Text("${fmtSecs((drag * 1000).toInt())} s", Modifier.fillMaxWidth(), color = Color.White,
         style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
