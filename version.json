@@ -1,1 +1,102 @@
-{"versionCode": 49, "versionName": "1.14", "notes": "Canales fijos: se buscan por nombre y sobreviven a las actualizaciones."}
+{
+ "versionCode": 50,
+ "versionName": "1.15",
+ "notes": "Las novedades de actualización acumulan todos los cambios desde tu versión",
+ "history": [
+  {
+   "code": 50,
+   "name": "1.15",
+   "notes": "Las novedades de actualización acumulan todos los cambios desde tu versión"
+  },
+  {
+   "code": 49,
+   "name": "1.14",
+   "notes": "10 carátulas por fila en TV"
+  },
+  {
+   "code": 48,
+   "name": "1.13",
+   "notes": "Pelis con buffer fijo de 60 s, info técnica, ventana flotante y Atrás al listado"
+  },
+  {
+   "code": 47,
+   "name": "1.12",
+   "notes": "Reproductor de pelis con buffer y pausa propios, orden por año, cabecera bajo la barra de estado"
+  },
+  {
+   "code": 46,
+   "name": "1.11",
+   "notes": "Pelis y Series (Xtream y M3U), continuar viendo, vistos, siguiente episodio"
+  },
+  {
+   "code": 45,
+   "name": "1.10",
+   "notes": "Desfase de radio hasta +60 s"
+  },
+  {
+   "code": 44,
+   "name": "1.09",
+   "notes": "Barra deslizante para el desfase de la radio"
+  },
+  {
+   "code": 43,
+   "name": "1.08",
+   "notes": "Icono rectangular en TV, diálogo de fijar usable con mando, fijos solo en la raíz, menú radio mejorado"
+  },
+  {
+   "code": 42,
+   "name": "1.07",
+   "notes": "Estado de la conexión en la info técnica (velocidad, ping, errores)"
+  },
+  {
+   "code": 41,
+   "name": "1.06",
+   "notes": "Retraso de radio con flechas y casilla; menú de opciones traslúcido"
+  },
+  {
+   "code": 40,
+   "name": "1.05",
+   "notes": "Menú de opciones por secciones; cerrar la ventana flotante cierra la app"
+  },
+  {
+   "code": 39,
+   "name": "1.04",
+   "notes": "APK reducido (R8, recursos sin usar, solo ARM)"
+  },
+  {
+   "code": 38,
+   "name": "1.03",
+   "notes": "TV con fijos a la derecha y OK largo para fijar; sin retroceder ni canal anterior"
+  },
+  {
+   "code": 37,
+   "name": "1.02",
+   "notes": "Opciones navegables con mando (aspecto en una fila, desfase con botones)"
+  },
+  {
+   "code": 36,
+   "name": "1.01",
+   "notes": "Radio Onda Cero con enlace fijo y desfase en segundos"
+  },
+  {
+   "code": 35,
+   "name": "1.0",
+   "notes": "Quitar sincronía de audio"
+  },
+  {
+   "code": 34,
+   "name": "0.99",
+   "notes": "Sincronía de audio solo si se ajusta (no tocar el audio por defecto)"
+  },
+  {
+   "code": 33,
+   "name": "0.98",
+   "notes": "Radio Onda Cero como pista de audio con retraso ajustable"
+  },
+  {
+   "code": 32,
+   "name": "0.97",
+   "notes": "Panel de canales, canal anterior, retroceder/directo, sincronía de audio"
+  }
+ ]
+}

@@ -17,7 +17,13 @@ suspend fun checkUpdate(): UpdateInfo = withContext(Dispatchers.IO) {
     val txt = http.newCall(Request.Builder().url("$BASE/version.json?t=${System.currentTimeMillis()}").build())
         .execute().use { if (!it.isSuccessful) error("HTTP ${it.code}"); it.body!!.string() }
     val j = JSONObject(txt)
-    UpdateInfo(j.getInt("versionCode"), j.getString("versionName"), j.optString("notes"))
+    // Novedades acumuladas: todas las versiones posteriores a la instalada, la más nueva primero
+    val cur = com.carpio.tv.BuildConfig.VERSION_CODE
+    val h = j.optJSONArray("history")
+    val acc = if (h == null) "" else (0 until h.length()).map { h.getJSONObject(it) }
+        .filter { it.optInt("code") > cur }.sortedByDescending { it.optInt("code") }
+        .joinToString("\n") { "• v${it.optString("name")}: ${it.optString("notes")}" }
+    UpdateInfo(j.getInt("versionCode"), j.getString("versionName"), acc.ifBlank { j.optString("notes") })
 }
 
 /** Descarga el APK (informando del progreso 0..1) y abre el instalador de Android. */

@@ -1,5 +1,6 @@
 package com.carpio.tv.ui
 
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
@@ -39,7 +40,7 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
     }
     if (showUpdate) AlertDialog(
         onDismissRequest = { showUpdate = false },
-        text = { Column { UpdateSection() } },
+        text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { UpdateSection() } },
         confirmButton = { TextButton({ showUpdate = false }) { Text("Cerrar") } }
     )
     val l0 = lists

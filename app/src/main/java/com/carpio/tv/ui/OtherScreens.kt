@@ -109,7 +109,7 @@ fun UpdateSection() {
             scope.launch {
                 runCatching { com.carpio.tv.data.checkUpdate() }
                     .onSuccess {
-                        if (it.versionCode > current) { info = it; msg = "Nueva versión v${it.versionName} disponible. ${it.notes}" }
+                        if (it.versionCode > current) { info = it; msg = "Nueva versión v${it.versionName} disponible.\n\nNovedades:\n${it.notes}" }
                         else msg = "Ya tienes la última versión."
                     }
                     .onFailure { msg = "No se pudo comprobar: ${it.message}" }
