@@ -713,10 +713,10 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
         }
     }
     fun togglePause() { paused = !paused; player.playWhenReady = !paused; touch++ }
-    // Saltar créditos: en los últimos 20 s de un episodio se ofrece pasar al siguiente
+    // Saltar créditos: en los últimos 30 s de un episodio se ofrece pasar al siguiente
     var skipHidden by remember(index) { mutableStateOf(false) }
     val left = dur - pos
-    val nextCard = list[index].seriesKey.isNotEmpty() && index + 1 < list.size && dur > 60_000 && left in 1..20_000 && !skipHidden && err == null
+    val nextCard = list[index].seriesKey.isNotEmpty() && index + 1 < list.size && dur > 60_000 && left in 1..30_000 && !skipHidden && err == null
     fun goNext() {
         val done = progressOf(list[index], true)
         scope.launch {
@@ -834,7 +834,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                     Text("Siguiente episodio", color = Color.Gray, fontSize = 12.sp)
                     Text(nx.title.substringAfter(" · "), color = Color.White, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     Text("Termina en ${(left + 999) / 1000} s", color = Accent, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
-                    LinearProgressIndicator(progress = { (left / 20_000f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(3.dp),
+                    LinearProgressIndicator(progress = { (left / 30_000f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(3.dp),
                         color = Accent, trackColor = Color(0xFF2C303A))
                     Text(if (app.isTv) "OK  ▶ Ver ahora   ·   ◀ ocultar" else "Toca para ver ahora", color = Color(0xFFCCCCCC), fontSize = 12.sp)
                 }

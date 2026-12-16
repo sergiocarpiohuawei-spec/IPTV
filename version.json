@@ -1,8 +1,13 @@
 {
-  "versionCode": 74,
-  "versionName": "1.39",
-  "notes": "Saltar créditos en series: en los últimos 20 s de un capítulo aparece abajo a la derecha un recuadro con la carátula y la cuenta atrás. OK (o tocarlo) pasa al siguiente episodio; ◀ lo oculta.",
+  "versionCode": 75,
+  "versionName": "1.40",
+  "notes": "El recuadro para saltar créditos aparece ahora 30 s antes del final del capítulo.",
   "history": [
+    {
+      "code": 75,
+      "name": "1.40",
+      "notes": "El recuadro para saltar créditos aparece ahora 30 s antes del final del capítulo."
+    },
     {
       "code": 74,
       "name": "1.39",
