@@ -1,8 +1,13 @@
 {
-  "versionCode": 73,
-  "versionName": "1.38",
-  "notes": "Nueva radio: Radio Marca, además de Onda Cero. En TV en directo › Opciones › Radio eliges la emisora; cada una guarda su propio desfase. En el móvil, el número de versión va bajo el logo alineado a la derecha.",
+  "versionCode": 74,
+  "versionName": "1.39",
+  "notes": "Saltar créditos en series: en los últimos 20 s de un capítulo aparece abajo a la derecha un recuadro con la carátula y la cuenta atrás. OK (o tocarlo) pasa al siguiente episodio; ◀ lo oculta.",
   "history": [
+    {
+      "code": 74,
+      "name": "1.39",
+      "notes": "Saltar créditos en series: en los últimos 20 s de un capítulo aparece abajo a la derecha un recuadro con la carátula y la cuenta atrás. OK (o tocarlo) pasa al siguiente episodio; ◀ lo oculta."
+    },
     {
       "code": 73,
       "name": "1.38",

@@ -106,7 +106,7 @@ fun HomeScreen(app: App, id: Long, go: (Screen) -> Unit, back: () -> Unit) {
 }
 
 /** Elemento a reproducir (peli o episodio). */
-data class PlayItem(val title: String, val url: String, val poster: String?, val seriesKey: String = "", val src: String = url)
+data class PlayItem(val title: String, val url: String, val poster: String?, val seriesKey: String = "", val src: String = url, val cover: String? = poster)
 
 /** Pseudo-carpeta de lo añadido en los últimos 30 días. */
 private const val RECENT = "\u0000recent"
@@ -497,7 +497,7 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
     val seasons = remember(eps) { eps.groupBy { it.season }.map { it.key to it.value.size } }
     var season by remember(seasons) { mutableIntStateOf(seasonSel[s.url]?.takeIf { n -> seasons.any { it.first == n } } ?: seasons.firstOrNull()?.first ?: 0) }
     LaunchedEffect(season) { seasonSel[s.url] = season }
-    val all = remember(eps) { eps.map { PlayItem("${s.name} · T${it.season}E${it.num} ${episodeTitle(s.name, it)}", it.url, it.image ?: s.poster, key) } }
+    val all = remember(eps) { eps.map { PlayItem("${s.name} · T${it.season}E${it.num} ${episodeTitle(s.name, it)}", it.url, it.image ?: s.poster, key, cover = s.poster ?: it.image) } }
     val first = remember { FocusRequester() }
     LaunchedEffect(data) { if (data != null) { delay(100); runCatching { first.requestFocus() } } }
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
@@ -713,6 +713,19 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
         }
     }
     fun togglePause() { paused = !paused; player.playWhenReady = !paused; touch++ }
+    // Saltar créditos: en los últimos 20 s de un episodio se ofrece pasar al siguiente
+    var skipHidden by remember(index) { mutableStateOf(false) }
+    val left = dur - pos
+    val nextCard = list[index].seriesKey.isNotEmpty() && index + 1 < list.size && dur > 60_000 && left in 1..20_000 && !skipHidden && err == null
+    fun goNext() {
+        val done = progressOf(list[index], true)
+        scope.launch {
+            app.db.progress().put(done)
+            pos = 0; dur = 0
+            index++
+            load(index, app.db.progress().get(list[index].url)?.takeIf { !it.watched }?.positionMs ?: 0)
+        }
+    }
     fun seek(d: Long) { player.seekTo((player.currentPosition + d).coerceIn(0, maxOf(0, player.duration))); touch++ }
     DisposableEffect(Unit) {
         act.playing = true
@@ -759,6 +772,11 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
             .focusRequester(focus).focusable()
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                // Recuadro de siguiente episodio visible: OK salta, ◀ lo cierra
+                if (nextCard && !controls) when (e.nativeKeyEvent.keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> { goNext(); return@onKeyEvent true }
+                    android.view.KeyEvent.KEYCODE_DPAD_LEFT -> { skipHidden = true; return@onKeyEvent true }
+                }
                 val wasHidden = !controls
                 controls = true; touch++
                 when (e.nativeKeyEvent.keyCode) {
@@ -802,6 +820,26 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
             .background(Color(0xCC000000), RoundedCornerShape(8.dp)).padding(12.dp), color = Color.White, fontSize = 13.sp)
         if (paused && !pip) Text("⏸  En pausa · cargado ${(buffered - pos).coerceAtLeast(0) / 1000} s", Modifier.align(Alignment.Center)
             .background(Color(0xCC1C1F27), RoundedCornerShape(8.dp)).padding(16.dp), color = Color.White, fontSize = 18.sp)
+        if (nextCard && !pip) {
+            val nx = list[index + 1]
+            Row(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = if (controls) 130.dp else 28.dp)
+                .width(if (app.isTv) 380.dp else 320.dp)
+                .shadow(16.dp, RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp)).background(Color(0xEE15171D))
+                .border(2.dp, Color.White, RoundedCornerShape(12.dp))
+                .clickable { goNext() }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(70.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(Color(0xFF22252D))) {
+                    (list[index].cover ?: nx.poster)?.let { AsyncImage(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+                }
+                Column(Modifier.padding(start = 12.dp).weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Siguiente episodio", color = Color.Gray, fontSize = 12.sp)
+                    Text(nx.title.substringAfter(" · "), color = Color.White, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text("Termina en ${(left + 999) / 1000} s", color = Accent, fontSize = 14.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
+                    LinearProgressIndicator(progress = { (left / 20_000f).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(3.dp),
+                        color = Accent, trackColor = Color(0xFF2C303A))
+                    Text(if (app.isTv) "OK  ▶ Ver ahora   ·   ◀ ocultar" else "Toca para ver ahora", color = Color(0xFFCCCCCC), fontSize = 12.sp)
+                }
+            }
+        }
         if (controls && !pip) {
             Text(list[index].title, Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x88000000)).padding(16.dp),
                 color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
