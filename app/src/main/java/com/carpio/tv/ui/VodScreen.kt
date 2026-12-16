@@ -27,6 +27,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -159,6 +162,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     val recentN by remember(dbKind) { if (dbKind == "episode") dao.m3uSeriesRecentCount(id, since) else dao.recentCount(id, dbKind, since) }.collectAsState(0)
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val recentCats by remember(dbKind) { if (dbKind == "episode") dao.m3uSeriesRecentCats(id, since) else dao.recentCats(id, dbKind, since) }.collectAsState(emptyList())
+    var focusedPoster by remember { mutableStateOf<Long?>(null) }
     val dls by app.db.downloads().all().collectAsState(emptyList())
     val dlMap = remember(dls) { dls.associateBy { it.url } }
     val itemsRaw by remember(dbKind, category, query) {
@@ -291,7 +295,9 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
             ) {
                 items(items, key = { it.id }) { v ->
                     PosterCard(v.name, v.poster, if (v.kind == "movie") prog[v.url] else null,
-                        if (v.id == lastId) Modifier.focusRequester(itemFocus) else Modifier, small = app.isTv) {
+                        if (v.id == lastId) Modifier.focusRequester(itemFocus) else Modifier, small = app.isTv,
+                        isNew = v.added >= since, quality = qualityOf(v.name), tv = app.isTv,
+                        dim = focusedPoster != null && focusedPoster != v.id, onFocus = { f -> if (f) focusedPoster = v.id else if (focusedPoster == v.id) focusedPoster = null }) {
                         if (v.kind != "movie" && v.id != lastId) { lastEp = null; scope.launch { epState.scrollToItem(0) } }
                         lastId = v.id
                         if (v.kind == "movie") detail = v else series = v
@@ -325,13 +331,31 @@ private fun ContinueCard(pr: Progress, tv: Boolean, onRemove: () -> Unit, onClic
 }
 
 @Composable
-private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: Modifier, sub: String = "", small: Boolean = false, onClick: () -> Unit) {
-    Column(modifier.tvFocus().clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(4.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(Color(0xFF22252D)),
+private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: Modifier, sub: String = "", small: Boolean = false,
+                       isNew: Boolean = false, quality: String? = null, tv: Boolean = false, dim: Boolean = false,
+                       onFocus: (Boolean) -> Unit = {}, onClick: () -> Unit) {
+    // Tele: la elegida crece un 10 %, con sombra y borde blanco; las demás se oscurecen un poco
+    var focused by remember { mutableStateOf(false) }
+    val scale by androidx.compose.animation.core.animateFloatAsState(if (tv && focused) 1.1f else 1f, label = "z")
+    val alpha by androidx.compose.animation.core.animateFloatAsState(if (tv && dim) 0.55f else 1f, label = "a")
+    Column(modifier.zIndex(if (focused) 1f else 0f)
+        .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
+        .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
+        .clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(4.dp)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
+            .shadow(if (tv && focused) 16.dp else 0.dp, RoundedCornerShape(6.dp))
+            .clip(RoundedCornerShape(6.dp)).background(Color(0xFF22252D))
+            .border(if (focused) 3.dp else 0.dp, if (focused) Color.White else Color.Transparent, RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center) {
             if (poster != null) AsyncImage(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             else Icon(Icons.Default.Movie, null, tint = Color.Gray)
-            if (pr?.watched == true) Icon(Icons.Default.CheckCircle, "Visto", Modifier.align(Alignment.TopEnd).padding(4.dp).size(22.dp), tint = Accent)
+            // Etiquetas: NUEVO / ✓ VISTA a la izquierda, calidad a la derecha
+            val ls = if (small) 8.sp else 10.sp
+            Column(Modifier.align(Alignment.TopStart).padding(4.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                if (isNew) Badge("NUEVO", Accent, Color.White, ls)
+                if (pr?.watched == true) Badge("✓ VISTA", Color(0xFF2E7D32), Color.White, ls)
+            }
+            quality?.let { Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { Badge(it, Color.White, Color.Black, ls) } }
             if (pr != null && !pr.watched && pr.durationMs > 0) LinearProgressIndicator(
                 progress = { (pr.positionMs.toFloat() / pr.durationMs).coerceIn(0f, 1f) },
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp), color = Accent, trackColor = Color(0x66000000))
@@ -341,6 +365,16 @@ private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: 
         if (sub.isNotBlank()) Text(sub, color = Color.Gray, fontSize = 11.sp, maxLines = 1)
     }
 }
+
+@Composable
+private fun Badge(t: String, bg: Color, fg: Color, size: androidx.compose.ui.unit.TextUnit) =
+    Text(t, Modifier.clip(RoundedCornerShape(3.dp)).background(bg).padding(horizontal = 4.dp, vertical = 1.dp),
+        color = fg, fontSize = size, lineHeight = size, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 1)
+
+/** "4K" o "HD" si el nombre (o su carpeta) lo indica. */
+private val q4k = Regex("""(?i)(\b4k\b|\buhd\b|2160p?)""")
+private val qhd = Regex("""(?i)(\bfhd\b|1080p?|\bhd\b|720p)""")
+private fun qualityOf(n: String): String? = when { q4k.containsMatchIn(n) -> "4K"; qhd.containsMatchIn(n) -> "HD"; else -> null }
 
 private val yearRx = Regex("""\((19\d{2}|20\d{2})\)""")
 private fun yearOf(v: Vod): Int? = yearRx.findAll(v.name).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()

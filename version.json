@@ -1,8 +1,13 @@
 {
-  "versionCode": 70,
-  "versionName": "1.35",
-  "notes": "Quitada la elección de versión al descargar. En el móvil, siempre 3 carátulas por fila en vertical. Inicio: fuera la frase bajo TV, Películas y Series.",
+  "versionCode": 71,
+  "versionName": "1.36",
+  "notes": "Nuevo aspecto: logo animado al abrir y paso suave entre pantallas. Carátulas con etiquetas NUEVO, ✓ VISTA y 4K/HD. En la tele, la carátula elegida se agranda con borde blanco y las demás se oscurecen.",
   "history": [
+    {
+      "code": 71,
+      "name": "1.36",
+      "notes": "Nuevo aspecto: logo animado al abrir y paso suave entre pantallas. Carátulas con etiquetas NUEVO, ✓ VISTA y 4K/HD. En la tele, la carátula elegida se agranda con borde blanco y las demás se oscurecen."
+    },
     {
       "code": 70,
       "name": "1.35",
