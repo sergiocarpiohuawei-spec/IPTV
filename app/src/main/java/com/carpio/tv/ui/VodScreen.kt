@@ -71,7 +71,6 @@ fun HomeScreen(app: App, id: Long, go: (Screen) -> Unit, back: () -> Unit) {
             Triple("Series", Icons.Default.VideoLibrary) { go(Screen.Vod(id, "series")) },
         )
         // Estilo "banner": degradado por sección, icono gigante de fondo y texto grande abajo a la izquierda
-        val subs = listOf("Canales en vivo", "Estrenos y catálogo", "Temporadas y episodios")
         val grads = listOf(Color(0xFFB71C1C), Color(0xFF37474F), Color(0xFF4A148C))
         @Composable
         fun Tile(i: Int, m: Modifier) {
@@ -91,7 +90,6 @@ fun HomeScreen(app: App, id: Long, go: (Screen) -> Unit, back: () -> Unit) {
                 Column(Modifier.align(Alignment.BottomStart).padding(20.dp)) {
                     Text(t, color = Color.White, fontSize = if (app.isTv) 30.sp else 26.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(subs[i], color = Color(0xFFCCCCCC), fontSize = 14.sp, maxLines = 1)
                 }
             }
         }
