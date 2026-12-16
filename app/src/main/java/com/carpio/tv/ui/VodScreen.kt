@@ -27,6 +27,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.shadow
@@ -207,36 +209,20 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
             else -> back()
         }
     }
-    Column(Modifier.fillMaxSize()) {
-        TopAppBar(
-            title = {},
-            navigationIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ if (category?.startsWith(RECENT + SEP) == true) category = RECENT else if (category != null) category = null else back() }, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
-                    AppBrand(showName = !searching, onClick = back)
-                }
-            },
-            actions = {
-                IconButton({ searching = !searching; if (!searching) query = "" }, Modifier.tvFocus()) { Icon(Icons.Default.Search, "Buscar") }
-                if (xtream) IconButton({ refresh() }, Modifier.tvFocus()) { Icon(Icons.Default.Refresh, "Actualizar") }
-            }
-        )
-        Text(listOfNotNull(playlist?.name, title, category?.let { if (it.startsWith(RECENT)) RECENT_NAME else null }, category?.takeIf { it != RECENT }?.substringAfter(SEP)).joinToString("  ›  "), Modifier.padding(horizontal = 16.dp),
-            fontSize = 12.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(2.dp).background(Accent))
-        if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(8.dp),
-            placeholder = { Text("Buscar en $title") }, singleLine = true,
-            trailingIcon = { IconButton({ searching = false; query = "" }) { Icon(Icons.Default.Close, "Cerrar") } })
-        if (loading) {
-            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
-            Text(if (attempt <= 1) "Cargando $title…" else "Cargando $title… (intento $attempt de 10)",
-                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color.Gray, fontSize = 12.sp)
-        }
-        error?.let { Text(it, Modifier.padding(12.dp), color = Accent) }
+    // Cabecera flotante y translúcida: el contenido pasa por debajo; al bajar se oscurece
+    var headerH by remember { mutableIntStateOf(0) }
+    val topPad = with(androidx.compose.ui.platform.LocalDensity.current) { headerH.toDp() }
+    val scrolled = if (category == null && query.isBlank()) catState.firstVisibleItemIndex > 0 || catState.firstVisibleItemScrollOffset > 24
+        else gridState.firstVisibleItemIndex > 0 || gridState.firstVisibleItemScrollOffset > 24
+    val barA by androidx.compose.animation.core.animateFloatAsState(if (scrolled) 0.94f else 0.6f, label = "bar")
+    // En la tele, el contenido va debajo de la cabecera (si no, el foco podría quedar tapado al subir)
+    val padTop = if (app.isTv) 0.dp else topPad
+    Box(Modifier.fillMaxSize()) {
+      Box(Modifier.fillMaxSize().padding(top = if (app.isTv) topPad else 0.dp)) {
 
         if (category == RECENT && query.isBlank()) {
             // Novedades con el mismo árbol de carpetas de la lista (idiomas, géneros…)
-            LazyColumn(Modifier.fillMaxSize()) {
+            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = padTop)) {
                 items(recentCats, key = { it.groupName }) { f ->
                     ListItem(
                         headlineContent = { Text(f.groupName) },
@@ -247,7 +233,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 }
             }
         } else if (category == null && query.isBlank()) {
-            LazyColumn(Modifier.fillMaxSize(), state = catState) {
+            LazyColumn(Modifier.fillMaxSize(), state = catState, contentPadding = PaddingValues(top = padTop)) {
                 if (cont.isNotEmpty()) {
                     item { Text("Continuar viendo", Modifier.padding(start = 16.dp, top = 8.dp), color = Color.White, fontWeight = null) }
                     item {
@@ -289,7 +275,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 columns = if (app.isTv) GridCells.Fixed(10) else androidx.compose.ui.platform.LocalConfiguration.current.let { c ->
                     GridCells.Fixed(if (c.screenWidthDp > c.screenHeightDp) maxOf(5, c.screenWidthDp / 125) else 3) },
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(if (app.isTv) 24.dp else 8.dp),
+                contentPadding = (if (app.isTv) 24.dp else 8.dp).let { e -> PaddingValues(start = e, end = e, bottom = e, top = padTop + e) },
                 horizontalArrangement = Arrangement.spacedBy(if (app.isTv) 16.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -304,6 +290,35 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                     }
                 }
             }
+        }
+      }
+        Column(Modifier.fillMaxWidth().onSizeChanged { headerH = it.height }
+            .background(androidx.compose.ui.graphics.Brush.verticalGradient(listOf(Color(0xFF0B0C10).copy(alpha = barA), Color(0xFF0B0C10).copy(alpha = barA * 0.8f))))) {
+        TopAppBar(
+            colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
+            title = {},
+            navigationIcon = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    IconButton({ if (category?.startsWith(RECENT + SEP) == true) category = RECENT else if (category != null) category = null else back() }, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+                    AppBrand(showName = !searching, onClick = back)
+                }
+            },
+            actions = {
+                IconButton({ searching = !searching; if (!searching) query = "" }, Modifier.tvFocus()) { Icon(Icons.Default.Search, "Buscar") }
+                if (xtream) IconButton({ refresh() }, Modifier.tvFocus()) { Icon(Icons.Default.Refresh, "Actualizar") }
+            }
+        )
+        Text(listOfNotNull(playlist?.name, title, category?.let { if (it.startsWith(RECENT)) RECENT_NAME else null }, category?.takeIf { it != RECENT }?.substringAfter(SEP)).joinToString("  ›  "), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+            fontSize = 12.sp, color = Color(0xFFAAAAAA), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(8.dp),
+            placeholder = { Text("Buscar en $title") }, singleLine = true,
+            trailingIcon = { IconButton({ searching = false; query = "" }) { Icon(Icons.Default.Close, "Cerrar") } })
+        if (loading) {
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
+            Text(if (attempt <= 1) "Cargando $title…" else "Cargando $title… (intento $attempt de 10)",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color.Gray, fontSize = 12.sp)
+        }
+        error?.let { Text(it, Modifier.padding(12.dp), color = Accent) }
         }
     }
 }
@@ -422,6 +437,8 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, dl: Downlo
         }
     }
     if (askDl) DownloadDialog(app, PlayItem(v.name, v.url, v.poster)) { askDl = false }
+    Box(Modifier.fillMaxSize()) {
+    Backdrop(v.poster)
     if (wide) Row(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp)) {
         Poster(if (app.isTv) 220.dp else 150.dp)
         Column(Modifier.padding(start = 20.dp).weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -446,6 +463,7 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, dl: Downlo
         info?.plot?.takeIf { it.isNotBlank() }?.let { Text(it, color = Color(0xFFDDDDDD)) }
         info?.cast?.takeIf { it.isNotBlank() }?.let { Text("Reparto: $it", color = Color.Gray, fontSize = 13.sp) }
         Spacer(Modifier.height(16.dp))
+    }
     }
 }
 
@@ -560,6 +578,8 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
         }
     }
 
+    Box(Modifier.fillMaxSize()) {
+    Backdrop(s.poster)
     if (wide) {
         // Tele / horizontal: carátula y temporadas a la izquierda; título, sinopsis y capítulos a la derecha
         Row(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
@@ -589,6 +609,7 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
             }
             Episodes(Modifier.fillMaxSize())
         }
+    }
     }
 }
 
@@ -1008,5 +1029,24 @@ fun DownloadsScreen(act: MainActivity, app: App, back: () -> Unit) {
                 }
             }
         }
+    }
+}
+
+/** Fondo de ficha: la carátula ampliada, desenfocada y oscurecida a pantalla completa. */
+@Composable
+private fun Backdrop(url: String?) {
+    if (url == null) return
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    // Se pide la imagen diminuta y se estira: queda desenfocada en cualquier Android (y en 12+ además con blur real)
+    val req = remember(url) {
+        coil.request.ImageRequest.Builder(ctx).data(url).size(24, 36).precision(coil.size.Precision.EXACT).memoryCacheKey("bd:$url").build()
+    }
+    Box(Modifier.fillMaxSize()) {
+        AsyncImage(req, null, Modifier.fillMaxSize().let { if (android.os.Build.VERSION.SDK_INT >= 31) it.blur(24.dp) else it },
+            contentScale = ContentScale.Crop, alpha = 0.75f)
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(
+            listOf(Color(0x99000000), Color(0xCC0B0C10), Color(0xFA0B0C10)))))
+        Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.horizontalGradient(
+            listOf(Color(0x880B0C10), Color.Transparent))))
     }
 }
