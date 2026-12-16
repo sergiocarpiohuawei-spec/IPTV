@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -59,10 +60,17 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
             TopAppBar(
                 title = {
                     // Si la versión no cabe al lado del logo, pasa debajo (nunca letra a letra)
-                    FlowRow(verticalArrangement = Arrangement.Center) {
+                    if (app.isTv) FlowRow(verticalArrangement = Arrangement.Center) {
                         AppBrand()
                         Text("  v${com.carpio.tv.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall, color = Color.Gray,
                             maxLines = 1, softWrap = false)
+                    }
+                    // Móvil: versión debajo del logo, alineada a la derecha (termina donde acaba "TV")
+                    else Column(Modifier.width(IntrinsicSize.Max)) {
+                        AppBrand()
+                        Text("v${com.carpio.tv.BuildConfig.VERSION_NAME}", Modifier.align(Alignment.End),
+                            style = MaterialTheme.typography.bodySmall, color = Color.Gray, maxLines = 1, softWrap = false,
+                            fontSize = 11.sp, lineHeight = 12.sp)
                     }
                 },
                 actions = {

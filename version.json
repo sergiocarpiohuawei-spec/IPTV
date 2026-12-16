@@ -1,8 +1,13 @@
 {
-  "versionCode": 72,
-  "versionName": "1.37",
-  "notes": "Fichas de pelis y series con la carátula desenfocada de fondo a pantalla completa. En Pelis y Series, la cabecera es translúcida y flota sobre las carátulas (en el móvil); se oscurece al bajar. Sin la línea roja.",
+  "versionCode": 73,
+  "versionName": "1.38",
+  "notes": "Nueva radio: Radio Marca, además de Onda Cero. En TV en directo › Opciones › Radio eliges la emisora; cada una guarda su propio desfase. En el móvil, el número de versión va bajo el logo alineado a la derecha.",
   "history": [
+    {
+      "code": 73,
+      "name": "1.38",
+      "notes": "Nueva radio: Radio Marca, además de Onda Cero. En TV en directo › Opciones › Radio eliges la emisora; cada una guarda su propio desfase. En el móvil, el número de versión va bajo el logo alineado a la derecha."
+    },
     {
       "code": 72,
       "name": "1.37",

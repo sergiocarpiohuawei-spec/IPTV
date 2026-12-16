@@ -16,9 +16,16 @@ class Prefs(c: Context) {
     var radioUrl: String
         get() = sp.getString("radioUrl", null) ?: DEFAULT_RADIO
         set(v) = sp.edit().putString("radioUrl", v).apply()
-    /** Retraso (ms) aplicado a la radio para cuadrarla con la imagen. */
-    var radioDelayMs: Int
-        get() = sp.getInt("radioDelay", 0)
-        set(v) = sp.edit().putInt("radioDelay", v).apply()
-    companion object { const val DEFAULT_RADIO = "https://atres-live.ondacero.es/live/ondacero/bitrate_1.m3u8" }
+    /** Retraso (ms) aplicado a la radio para cuadrarla con la imagen (uno por emisora: cada una lleva su propio retardo). */
+    fun radioDelay(url: String): Int = sp.getInt("radioDelay:$url", if (url == DEFAULT_RADIO) sp.getInt("radioDelay", 0) else 0)
+    fun setRadioDelay(url: String, ms: Int) = sp.edit().putInt("radioDelay:$url", ms).apply()
+    companion object {
+        const val DEFAULT_RADIO = "https://atres-live.ondacero.es/live/ondacero/bitrate_1.m3u8"
+        /** Emisoras disponibles como audio alternativo. */
+        val RADIOS = listOf(
+            "Onda Cero" to DEFAULT_RADIO,
+            "Radio Marca" to "https://27953.live.streamtheworld.com/RADIOMARCA_NACIONAL.mp3",
+        )
+        fun radioName(url: String) = RADIOS.firstOrNull { it.second == url }?.first ?: "Radio"
+    }
 }

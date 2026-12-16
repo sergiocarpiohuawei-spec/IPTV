@@ -512,7 +512,7 @@ fun PlayerOptionsDialog(
                             add("Buffer" to "${v} s")
                             if (asp != null && aspectNames.isNotEmpty()) add("Imagen" to aspectNames.getOrElse(asp ?: 0) { "" })
                             add("Audio" to "Pistas del canal")
-                            add("Radio" to if (ctl.radio.on) "Onda Cero activa" else "Onda Cero")
+                            add("Radio" to if (ctl.radio.on) "${com.carpio.tv.data.Prefs.radioName(ctl.radio.url)} activa" else com.carpio.tv.data.Prefs.RADIOS.joinToString(" · ") { it.first })
                         }
                         items.forEachIndexed { i, (t, sub) ->
                             ListItem(
@@ -640,15 +640,24 @@ fun RadioSection(ctl: PlayerController) {
     val app = androidx.compose.ui.platform.LocalContext.current.applicationContext as com.carpio.tv.App
     val prefs = app.prefs
     val r = ctl.radio
-    var ms by remember { mutableIntStateOf(prefs.radioDelayMs) }
-    var secs by remember { mutableStateOf(fmtSecs(ms)) }
-    fun apply(x: Int) { ms = x; secs = fmtSecs(x); prefs.radioDelayMs = x; r.setDelay(x) }
-    // Toda la fila es pulsable: con el mando se llega bajando, sin apuntar al interruptor
-    Row(Modifier.fillMaxWidth().tvFocus().clickable { ctl.useRadio(!r.on, com.carpio.tv.data.Prefs.DEFAULT_RADIO, prefs.radioDelayMs) }
-        .padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("Audio de Onda Cero (radio)", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        Switch(r.on, null)
+    // Emisora elegida (la activa, o la última usada) y su desfase propio
+    var station by remember { mutableStateOf(if (r.on) r.url else prefs.radioUrl) }
+    var ms by remember(station) { mutableIntStateOf(prefs.radioDelay(station)) }
+    var secs by remember(station) { mutableStateOf(fmtSecs(ms)) }
+    fun apply(x: Int) { ms = x; secs = fmtSecs(x); prefs.setRadioDelay(station, x); if (r.on && r.url == station) r.setDelay(x) }
+    Text("Audio de la radio en lugar del canal", style = MaterialTheme.typography.titleMedium)
+    // Una fila por emisora: pulsar activa esa (y apaga la otra); pulsar la activa la apaga
+    com.carpio.tv.data.Prefs.RADIOS.forEach { (name, url) ->
+        val active = r.on && r.url == url
+        Row(Modifier.fillMaxWidth().tvFocus().clickable {
+            station = url; prefs.radioUrl = url
+            if (active) ctl.useRadio(false, url, 0) else ctl.useRadio(true, url, prefs.radioDelay(url))
+        }.padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(name, Modifier.weight(1f), color = if (station == url) Color.White else Color.Gray)
+            Switch(active, null)
+        }
     }
+    Text("Desfase de ${com.carpio.tv.data.Prefs.radioName(station)}", color = Color.White, fontSize = 14.sp)
     Text("Desfase (derecha = radio más tarde, izquierda = más pronto)", style = MaterialTheme.typography.bodySmall)
     // Barra: −10 s a +60 s en pasos de 0,5 s. Con el mando: ◀ ▶ sobre la barra.
     var drag by remember { mutableFloatStateOf(ms / 1000f) }
@@ -683,7 +692,8 @@ fun RadioSection(ctl: PlayerController) {
         if (!app.isTv) Button({ apply(((secs.replace(',', '.').toFloatOrNull() ?: 0f) * 1000).toInt()) }, Modifier.tvFocus()) { Text("Aplicar") }
         TextButton({ apply(0) }, Modifier.tvFocus(), colors = whiteBtn()) { Text("Poner a 0") }
     }
-    if (r.on && r.delayMs != ms) Text("Aplicado: ${fmtSecs(r.delayMs)} s (límite de la emisora)", style = MaterialTheme.typography.bodySmall)
+    if (r.on && r.url == station && r.delayMs != ms) Text("Aplicado: ${fmtSecs(r.delayMs)} s (límite de la emisora)", style = MaterialTheme.typography.bodySmall)
+    if (!station.endsWith(".m3u8")) Text("Esta emisora solo admite retrasar (valores positivos).", style = MaterialTheme.typography.bodySmall, color = Color.Gray)
 }
 
 private fun fmtSecs(ms: Int) = if (ms % 1000 == 0) "${ms / 1000}" else "%.1f".format(ms / 1000f).replace('.', ',')
