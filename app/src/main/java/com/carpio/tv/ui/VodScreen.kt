@@ -47,6 +47,8 @@ import coil.compose.AsyncImage
 import com.carpio.tv.App
 import com.carpio.tv.MainActivity
 import com.carpio.tv.data.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -343,6 +345,14 @@ private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: 
 }
 
 private val yearRx = Regex("""\((19\d{2}|20\d{2})\)""")
+/** Nombre sin calidad, idioma, año ni adornos, para encontrar otras versiones de la misma peli. */
+private val qualityRx = Regex("""(?i)\b(4k|uhd|2160p?|1080p?|720p?|480p?|fhd|hd|sd|hevc|h\.?26[45]|x26[45]|multi|dual|vose?|lat(ino)?|cast(ellano)?|esp|es|en|subs?)\b""")
+private fun coreName(n: String): String = n.lowercase()
+    .replace(Regex("""^[^|]{1,12}\|"""), " ")          // prefijos tipo "ES |", "4K |"
+    .replace(Regex("""[\[(][^\])]*[\])]"""), " ")     // (2019), [4K]…
+    .replace(qualityRx, " ")
+    .replace(Regex("""[^\p{L}\p{N}]+"""), " ").trim()
+
 private fun yearOf(v: Vod): Int? = yearRx.findAll(v.name).lastOrNull()?.groupValues?.get(1)?.toIntOrNull()
     ?: v.year.take(4).toIntOrNull()?.takeIf { it in 1900..2100 }
 
@@ -387,7 +397,7 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, dl: Downlo
             Text(if (dl == null) " Descargar" else " En descargas", maxLines = 1)
         }
     }
-    if (askDl) DownloadDialog(app, PlayItem(v.name, v.url, v.poster)) { askDl = false }
+    if (askDl) DownloadDialog(app, PlayItem(v.name, v.url, v.poster), p.id) { askDl = false }
     if (wide) Row(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp)) {
         Poster(if (app.isTv) 220.dp else 150.dp)
         Column(Modifier.padding(start = 20.dp).weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -854,14 +864,31 @@ private fun TrackDialog(player: ExoPlayer, type: Int, close: () -> Unit) {
 
 /** Aviso previo con el tamaño del archivo y el espacio libre; al aceptar, empieza la descarga. */
 @Composable
-fun DownloadDialog(app: App, it: PlayItem, close: () -> Unit) {
+fun DownloadDialog(app: App, it: PlayItem, pid: Long? = null, close: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
-    var size by remember { mutableStateOf<Long?>(null) }
+    // Otras versiones de la misma peli en la lista (4K, 1080p, 720p…): se elige la que ocupe menos
+    data class Opt(val label: String, val url: String, val size: Long?)
+    var opts by remember { mutableStateOf<List<Opt>>(emptyList()) }
+    var pick by remember { mutableIntStateOf(0) }
     var checked by remember { mutableStateOf(false) }
     val free = remember { Downloads.free(ctx) }
-    val hls = it.url.substringBefore('?').endsWith(".m3u8", true)
-    LaunchedEffect(it.url) { if (!hls) size = Downloads.remoteSize(it.url); checked = true }
+    LaunchedEffect(it.url) {
+        val alts = if (pid != null && it.seriesKey.isEmpty()) {
+            val core = coreName(it.title)
+            if (core.length >= 2) app.db.vod().moviesLike(pid, core.split(" ").maxBy { w -> w.length }).filter { v -> v.url != it.url && coreName(v.name) == core } else emptyList()
+        } else emptyList()
+        val cand = listOf(it.title to it.url) + alts.map { v -> "${v.category} · ${v.name}" to v.url }
+        val sized = kotlinx.coroutines.coroutineScope {
+            cand.map { (l, u) -> async { Opt(l, u, if (u.substringBefore('?').endsWith(".m3u8", true)) -1 else Downloads.remoteSize(u)) } }.awaitAll()
+        }.filter { o -> o.size != -1L }
+        // De menor a mayor tamaño; los de tamaño desconocido al final
+        opts = sized.sortedBy { o -> o.size ?: Long.MAX_VALUE }
+        pick = 0
+        checked = true
+    }
+    val hls = checked && opts.isEmpty()
+    val size = opts.getOrNull(pick)?.size
     val tooBig = size != null && free in 0 until (size!! + 200L * 1048576)
     AlertDialog(
         onDismissRequest = close,
@@ -875,6 +902,18 @@ fun DownloadDialog(app: App, it: PlayItem, close: () -> Unit) {
                         CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Accent); Text("  Consultando tamaño…")
                     }
                     else -> {
+                        if (opts.size > 1) {
+                            Text("Hay ${opts.size} versiones en la lista. Elige cuál descargar:", color = Color.Gray, fontSize = 13.sp)
+                            opts.forEachIndexed { i, o ->
+                                Row(Modifier.fillMaxWidth().clickable { pick = i }, verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(pick == i, { pick = i })
+                                    Column(Modifier.weight(1f)) {
+                                        Text(o.size?.let { s -> Downloads.human(s) } ?: "tamaño desconocido", color = Color.White, fontSize = 15.sp)
+                                        Text(o.label, color = Color.Gray, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                        }
                         Text("Tamaño del archivo: " + (size?.let { s -> Downloads.human(s) } ?: "desconocido (el servidor no lo indica)"),
                             fontSize = 16.sp, color = Color.White)
                         Text("Espacio libre en el móvil: ${Downloads.human(free)}", color = Color.Gray)
@@ -889,7 +928,7 @@ fun DownloadDialog(app: App, it: PlayItem, close: () -> Unit) {
             TextButton({
                 scope.launch {
                     runCatching {
-                        val (dm, path) = Downloads.start(ctx, it.url, it.title)
+                        val (dm, path) = Downloads.start(ctx, opts[pick].url, it.title)
                         app.db.downloads().put(Download(it.url, it.title, it.poster, it.seriesKey, dm, path, size ?: 0, System.currentTimeMillis()))
                     }.onSuccess { android.widget.Toast.makeText(ctx, "Descarga iniciada", android.widget.Toast.LENGTH_SHORT).show() }
                         .onFailure { e -> android.widget.Toast.makeText(ctx, "No se pudo descargar: ${e.message}", android.widget.Toast.LENGTH_LONG).show() }

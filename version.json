@@ -1,8 +1,13 @@
 {
-  "versionCode": 67,
-  "versionName": "1.32",
-  "notes": "Nueva carpeta «Añadidas recientemente» en Películas y Series (últimos 30 días, con las carpetas de la lista dentro, p. ej. por idioma). En el móvil: descargar pelis y episodios para verlos sin conexión (avisa antes del tamaño), con sección Descargas para verlas y borrarlas.",
+  "versionCode": 68,
+  "versionName": "1.33",
+  "notes": "Al descargar una peli, si la lista tiene varias versiones (4K, 1080p, 720p…) puedes elegir la que ocupe menos. Si falla la actualización de una lista se conserva la anterior. Al borrar una lista se borra también su catálogo de pelis y series.",
   "history": [
+    {
+      "code": 68,
+      "name": "1.33",
+      "notes": "Al descargar una peli, si la lista tiene varias versiones (4K, 1080p, 720p…) puedes elegir la que ocupe menos. Si falla la actualización de una lista se conserva la anterior. Al borrar una lista se borra también su catálogo de pelis y series."
+    },
     {
       "code": 67,
       "name": "1.32",

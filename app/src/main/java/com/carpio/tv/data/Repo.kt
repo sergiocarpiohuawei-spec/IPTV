@@ -96,6 +96,8 @@ class Repo(private val db: AppDb) {
         }
         var exp = p.expDate
         runCatching { exp = accountInfo(p).expDate }
+        // Todo en una transacción: si la descarga falla a medias, se conserva la lista anterior entera
+        db.withTransaction {
         if (p.type == "XTREAM") {
             
             val b = base(p)
@@ -172,6 +174,7 @@ class Repo(private val db: AppDb) {
         }
         flush()
         if (p.type != "XTREAM") vflush()
+        }
         db.playlists().update(p.copy(lastUpdated = System.currentTimeMillis(), expDate = exp))
         idx
     }
@@ -322,15 +325,6 @@ class Repo(private val db: AppDb) {
             }
         }
         SeriesData(info, eps.sortedWith(compareBy({ it.season }, { it.num })))
-    }
-
-    /** Hasta 3 intentos (los servidores IPTV fallan a menudo con peticiones grandes). */
-    private fun <T> retry(block: () -> T): T {
-        var last: Throwable? = null
-        repeat(3) { n ->
-            try { return block() } catch (e: Throwable) { last = e; Thread.sleep(800L * (n + 1)) }
-        }
-        throw last!!
     }
 
     private fun attr(line: String, key: String): String? {
