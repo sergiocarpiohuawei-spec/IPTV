@@ -56,8 +56,30 @@ data class Vod(
     val series: String = "",  // episodios M3U: nombre de la serie
     val season: Int = 0,
     val episode: Int = 0,
-    val idx: Int
+    val idx: Int,
+    @androidx.room.ColumnInfo(defaultValue = "0") val added: Long = 0   // segundos; 0 = desconocido
 )
+
+/** Película o episodio descargado al móvil para verlo sin conexión. */
+@Entity
+data class Download(
+    @PrimaryKey val url: String,   // enlace original (clave del progreso)
+    val title: String,
+    val poster: String?,
+    val seriesKey: String,
+    val dmId: Long,
+    val path: String,
+    val size: Long,
+    val created: Long
+)
+
+@Dao
+interface DownloadDao {
+    @Query("SELECT * FROM Download ORDER BY created DESC") fun all(): Flow<List<Download>>
+    @Query("SELECT * FROM Download WHERE url=:url") suspend fun get(url: String): Download?
+    @Upsert suspend fun put(d: Download)
+    @Query("DELETE FROM Download WHERE url=:url") suspend fun remove(url: String)
+}
 
 /** Posición guardada y "visto" por enlace de vídeo. */
 @Entity
@@ -114,11 +136,31 @@ interface VodDao {
     @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind='episode' AND series=:series ORDER BY season, episode, idx")
     suspend fun episodes(pid: Long, series: String): List<Vod>
     /** Series de listas M3U: una fila por serie (a partir de sus episodios). */
-    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx FROM Vod WHERE playlistId=:pid AND kind='episode' AND category=:c GROUP BY series ORDER BY MIN(idx)")
+    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND category=:c GROUP BY series ORDER BY MIN(idx)")
     fun m3uSeriesIn(pid: Long, c: String): Flow<List<Vod>>
-    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx FROM Vod WHERE playlistId=:pid AND kind='episode' AND series LIKE '%' || :q || '%' GROUP BY series ORDER BY MIN(idx) LIMIT 300")
+    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND series LIKE '%' || :q || '%' GROUP BY series ORDER BY MIN(idx) LIMIT 300")
     fun m3uSeriesSearch(pid: Long, q: String): Flow<List<Vod>>
+    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND added >= :since ORDER BY added DESC, idx LIMIT 300")
+    fun recent(pid: Long, kind: String, since: Long): Flow<List<Vod>>
+    @Query("SELECT COUNT(*) FROM Vod WHERE playlistId=:pid AND kind=:kind AND added >= :since")
+    fun recentCount(pid: Long, kind: String, since: Long): Flow<Int>
+    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND added >= :since GROUP BY series ORDER BY MAX(added) DESC LIMIT 300")
+    fun m3uSeriesRecent(pid: Long, since: Long): Flow<List<Vod>>
+    @Query("SELECT COUNT(DISTINCT series) FROM Vod WHERE playlistId=:pid AND kind='episode' AND added >= :since")
+    fun m3uSeriesRecentCount(pid: Long, since: Long): Flow<Int>
+    @Query("SELECT category AS groupName, COUNT(*) AS count FROM Vod WHERE playlistId=:pid AND kind=:kind AND added >= :since GROUP BY category ORDER BY MIN(idx)")
+    fun recentCats(pid: Long, kind: String, since: Long): Flow<List<Folder>>
+    @Query("SELECT category AS groupName, COUNT(DISTINCT series) AS count FROM Vod WHERE playlistId=:pid AND kind='episode' AND added >= :since GROUP BY category ORDER BY MIN(idx)")
+    fun m3uSeriesRecentCats(pid: Long, since: Long): Flow<List<Folder>>
+    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND category=:c AND added >= :since ORDER BY added DESC, idx")
+    fun recentIn(pid: Long, kind: String, c: String, since: Long): Flow<List<Vod>>
+    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND category=:c AND added >= :since GROUP BY series ORDER BY MAX(added) DESC")
+    fun m3uSeriesRecentIn(pid: Long, c: String, since: Long): Flow<List<Vod>>
+    @Query("SELECT url, added FROM Vod WHERE playlistId=:pid AND kind IN ('movie','episode')")
+    suspend fun addedMap(pid: Long): List<UrlAdded>
 }
+
+data class UrlAdded(val url: String, val added: Long)
 
 @Dao
 interface ProgressDao {
@@ -140,17 +182,18 @@ interface PinnedDao {
     @Query("DELETE FROM Pinned WHERE playlistId=:pid") suspend fun clear(pid: Long)
 }
 
-@Database(entities = [Playlist::class, Channel::class, Pinned::class, Vod::class, Progress::class], version = 3, exportSchema = false)
+@Database(entities = [Playlist::class, Channel::class, Pinned::class, Vod::class, Progress::class, Download::class], version = 4, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun playlists(): PlaylistDao
     abstract fun channels(): ChannelDao
     abstract fun pinned(): PinnedDao
     abstract fun vod(): VodDao
     abstract fun progress(): ProgressDao
+    abstract fun downloads(): DownloadDao
     companion object {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(c, AppDb::class.java, "carpiotv.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3).build().also { inst = it }
+            inst ?: Room.databaseBuilder(c, AppDb::class.java, "carpiotv.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { inst = it }
         }
     }
 }
@@ -174,5 +217,15 @@ val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `Progress` (`url` TEXT NOT NULL, `positionMs` INTEGER NOT NULL, " +
             "`durationMs` INTEGER NOT NULL, `watched` INTEGER NOT NULL, `updated` INTEGER NOT NULL, `title` TEXT NOT NULL, " +
             "`poster` TEXT, `seriesKey` TEXT NOT NULL, PRIMARY KEY(`url`))")
+    }
+}
+
+/** v3 -> v4: fecha de alta en el catálogo y descargas. */
+val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE `Vod` ADD COLUMN `added` INTEGER NOT NULL DEFAULT 0")
+        db.execSQL("CREATE TABLE IF NOT EXISTS `Download` (`url` TEXT NOT NULL, `title` TEXT NOT NULL, `poster` TEXT, " +
+            "`seriesKey` TEXT NOT NULL, `dmId` INTEGER NOT NULL, `path` TEXT NOT NULL, `size` INTEGER NOT NULL, " +
+            "`created` INTEGER NOT NULL, PRIMARY KEY(`url`))")
     }
 }

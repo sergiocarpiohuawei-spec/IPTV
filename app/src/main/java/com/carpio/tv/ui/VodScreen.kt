@@ -62,7 +62,8 @@ fun HomeScreen(app: App, id: Long, go: (Screen) -> Unit, back: () -> Unit) {
         Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
             AppBrand()
-            Text("  ·  $name", color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text("  ·  $name", Modifier.weight(1f), color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!app.isTv) IconButton({ go(Screen.Downloads(id)) }) { Icon(Icons.Default.DownloadForOffline, "Descargas") }
         }
         val tiles = listOf(
             Triple("TV en directo", Icons.Default.LiveTv) { go(Screen.Browse(id)) },
@@ -102,7 +103,12 @@ fun HomeScreen(app: App, id: Long, go: (Screen) -> Unit, back: () -> Unit) {
 }
 
 /** Elemento a reproducir (peli o episodio). */
-data class PlayItem(val title: String, val url: String, val poster: String?, val seriesKey: String = "")
+data class PlayItem(val title: String, val url: String, val poster: String?, val seriesKey: String = "", val src: String = url)
+
+/** Pseudo-carpeta de lo añadido en los últimos 30 días. */
+private const val RECENT = "\u0000recent"
+private const val RECENT_NAME = "Añadidas recientemente"
+private const val SEP = "\u0001"   // RECENT + SEP + carpeta = novedades de esa carpeta
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -151,16 +157,24 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     val prog = remember(progress) { progress.associateBy { it.url } }
     val dbKind = if (kind == "movie") "movie" else if (xtream) "series" else "episode"
     val cats by remember(dbKind) { dao.categories(id, dbKind) }.collectAsState(emptyList())
+    val since = remember { System.currentTimeMillis() / 1000 - 30L * 86400 }
+    val recentN by remember(dbKind) { if (dbKind == "episode") dao.m3uSeriesRecentCount(id, since) else dao.recentCount(id, dbKind, since) }.collectAsState(0)
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val recentCats by remember(dbKind) { if (dbKind == "episode") dao.m3uSeriesRecentCats(id, since) else dao.recentCats(id, dbKind, since) }.collectAsState(emptyList())
+    val dls by app.db.downloads().all().collectAsState(emptyList())
+    val dlMap = remember(dls) { dls.associateBy { it.url } }
     val itemsRaw by remember(dbKind, category, query) {
         when {
             query.isNotBlank() -> if (dbKind == "episode") dao.m3uSeriesSearch(id, query) else dao.search(id, dbKind, query)
             category == null -> kotlinx.coroutines.flow.flowOf(emptyList())
+            category!!.startsWith(RECENT + SEP) -> category!!.substringAfter(SEP).let { c ->
+                if (dbKind == "episode") dao.m3uSeriesRecentIn(id, c, since) else dao.recentIn(id, dbKind, c, since) }
             dbKind == "episode" -> dao.m3uSeriesIn(id, category!!)
             else -> dao.inCategory(id, dbKind, category!!)
         }
     }.collectAsState(emptyList())
     // De más moderna a más antigua por el año (del nombre "(2019)" o del dato de la lista); sin año, al final en el orden de la lista
-    val items = remember(itemsRaw) { itemsRaw.sortedByDescending { yearOf(it) ?: Int.MIN_VALUE } }
+    val items = remember(itemsRaw) { if (category?.startsWith(RECENT) == true && query.isBlank()) itemsRaw else itemsRaw.sortedByDescending { yearOf(it) ?: Int.MIN_VALUE } }
     val cont = remember(progress, kind) {
         progress.filter { !it.watched && it.positionMs > 0 && (if (kind == "movie") it.seriesKey.isEmpty() else it.seriesKey.isNotEmpty()) }
             .sortedByDescending { it.updated }
@@ -170,7 +184,9 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     // Al volver de la peli/serie: foco en la que se eligió
     val atList = playing == null && detail == null && series == null
     LaunchedEffect(atList) { if (atList && lastId >= 0) { delay(150); runCatching { itemFocus.requestFocus() } } }
-    playing?.let { (list, start) ->
+    playing?.let { (list0, start) ->
+        // Si está descargado, se reproduce el archivo del móvil
+        val list = remember(list0) { list0.map { it.copy(src = Downloads.localFile(ctx, dlMap[it.url]) ?: it.src) } }
         VodPlayer(act, app, list, start, resumeAt) {
             // Pelis: al salir se vuelve al listado (no a la ficha); series: a sus episodios
             if (list.firstOrNull()?.seriesKey.isNullOrEmpty()) detail = null
@@ -178,12 +194,13 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
         }
         return
     }
-    series?.let { s -> playlist?.let { p -> SeriesScreen(app, p, s, prog, seriesCache, seasonSel, epState, lastEp, onPlay = { l, i, pos -> lastEp = l[i].url; resumeAt = pos; playing = l to i }) { series = null }; return } }
-    detail?.let { v -> playlist?.let { p -> MovieDetail(app, p, v, prog[v.url], onPlay = { pos -> resumeAt = pos; playing = listOf(PlayItem(v.name, v.url, v.poster)) to 0 }) { detail = null }; return } }
+    series?.let { s -> playlist?.let { p -> SeriesScreen(app, p, s, prog, dlMap, seriesCache, seasonSel, epState, lastEp, onPlay = { l, i, pos -> lastEp = l[i].url; resumeAt = pos; playing = l to i }) { series = null }; return } }
+    detail?.let { v -> playlist?.let { p -> MovieDetail(app, p, v, prog[v.url], dlMap[v.url], onPlay = { pos -> resumeAt = pos; playing = listOf(PlayItem(v.name, v.url, v.poster)) to 0 }) { detail = null }; return } }
 
     BackHandler {
         when {
             searching -> { searching = false; query = "" }
+            category?.startsWith(RECENT + SEP) == true -> category = RECENT
             category != null -> category = null
             else -> back()
         }
@@ -193,7 +210,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
             title = {},
             navigationIcon = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton({ if (category != null) category = null else back() }, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+                    IconButton({ if (category?.startsWith(RECENT + SEP) == true) category = RECENT else if (category != null) category = null else back() }, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
                     AppBrand(showName = !searching, onClick = back)
                 }
             },
@@ -202,7 +219,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 if (xtream) IconButton({ refresh() }, Modifier.tvFocus()) { Icon(Icons.Default.Refresh, "Actualizar") }
             }
         )
-        Text(listOfNotNull(playlist?.name, title, category).joinToString("  ›  "), Modifier.padding(horizontal = 16.dp),
+        Text(listOfNotNull(playlist?.name, title, category?.let { if (it.startsWith(RECENT)) RECENT_NAME else null }, category?.takeIf { it != RECENT }?.substringAfter(SEP)).joinToString("  ›  "), Modifier.padding(horizontal = 16.dp),
             fontSize = 12.sp, color = Color.Gray, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Box(Modifier.fillMaxWidth().padding(top = 4.dp).height(2.dp).background(Accent))
         if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(8.dp),
@@ -215,7 +232,19 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
         }
         error?.let { Text(it, Modifier.padding(12.dp), color = Accent) }
 
-        if (category == null && query.isBlank()) {
+        if (category == RECENT && query.isBlank()) {
+            // Novedades con el mismo árbol de carpetas de la lista (idiomas, géneros…)
+            LazyColumn(Modifier.fillMaxSize()) {
+                items(recentCats, key = { it.groupName }) { f ->
+                    ListItem(
+                        headlineContent = { Text(f.groupName) },
+                        supportingContent = { Text("${f.count} nuevas") },
+                        leadingContent = { Icon(Icons.Default.Folder, null, tint = Accent) },
+                        modifier = Modifier.tvFocus().clickable { category = RECENT + SEP + f.groupName }
+                    )
+                }
+            }
+        } else if (category == null && query.isBlank()) {
             LazyColumn(Modifier.fillMaxSize(), state = catState) {
                 if (cont.isNotEmpty()) {
                     item { Text("Continuar viendo", Modifier.padding(start = 16.dp, top = 8.dp), color = Color.White, fontWeight = null) }
@@ -232,6 +261,14 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 }
                 if (cats.isEmpty() && !loading && (loaded || !xtream)) item {
                     Text(if (xtream) "No hay $title en esta lista." else "No hay $title en esta lista M3U.", Modifier.padding(16.dp), color = Color.Gray)
+                }
+                if (recentN > 0) item(key = RECENT) {
+                    ListItem(
+                        headlineContent = { Text(RECENT_NAME, color = Color.White) },
+                        supportingContent = { Text("$recentN en los últimos 30 días") },
+                        leadingContent = { Icon(Icons.Default.NewReleases, null, tint = Accent) },
+                        modifier = Modifier.tvFocus().clickable { category = RECENT }
+                    )
                 }
                 items(cats, key = { it.groupName }) { f ->
                     ListItem(
@@ -316,7 +353,7 @@ private fun fmtTime(ms: Long): String {
 
 @Composable
 @kotlin.OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, onPlay: (Long) -> Unit, close: () -> Unit) {
+private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, dl: Download?, onPlay: (Long) -> Unit, close: () -> Unit) {
     BackHandler { close() }
     val scope = rememberCoroutineScope()
     var info by remember { mutableStateOf<Repo.VodInfo?>(null) }
@@ -326,6 +363,7 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, onPlay: (L
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     val wide = app.isTv || cfg.screenWidthDp > cfg.screenHeightDp
     val resume = pr != null && !pr.watched && pr.positionMs > 0
+    var askDl by remember { mutableStateOf(false) }
     @Composable
     fun Poster(w: androidx.compose.ui.unit.Dp) = Box(Modifier.width(w).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF22252D))) {
         if (v.poster != null) AsyncImage(v.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -343,7 +381,13 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, onPlay: (L
         OutlinedButton({
             scope.launch { app.db.progress().put(Progress(v.url, 0, pr?.durationMs ?: 0, !(pr?.watched ?: false), System.currentTimeMillis(), v.name, v.poster)) }
         }, bm.tvFocus(), colors = whiteBtn()) { Text(if (pr?.watched == true) "Marcar no vista" else "Marcar vista", maxLines = 1) }
+        // Solo móvil: descargar para verla sin conexión
+        if (!app.isTv) OutlinedButton({ if (dl == null) askDl = true }, bm, colors = whiteBtn()) {
+            Icon(if (dl == null) Icons.Default.Download else Icons.Default.DownloadDone, null)
+            Text(if (dl == null) " Descargar" else " En descargas", maxLines = 1)
+        }
     }
+    if (askDl) DownloadDialog(app, PlayItem(v.name, v.url, v.poster)) { askDl = false }
     if (wide) Row(Modifier.fillMaxSize().statusBarsPadding().padding(24.dp)) {
         Poster(if (app.isTv) 220.dp else 150.dp)
         Column(Modifier.padding(start = 20.dp).weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -380,7 +424,7 @@ private fun episodeTitle(series: String, e: Repo.Episode): String {
 }
 
 @Composable
-private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progress>, cache: MutableMap<String, Repo.SeriesData>,
+private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progress>, dls: Map<String, Download>, cache: MutableMap<String, Repo.SeriesData>,
                          seasonSel: MutableMap<String, Int>, epState: androidx.compose.foundation.lazy.LazyListState, lastEp: String?,
                          onPlay: (List<PlayItem>, Int, Long) -> Unit, close: () -> Unit) {
     BackHandler { close() }
@@ -407,6 +451,8 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
     val wide = app.isTv || cfg.screenWidthDp > cfg.screenHeightDp
     val list = eps.withIndex().filter { it.value.season == season }
+    var askDl by remember { mutableStateOf<PlayItem?>(null) }
+    askDl?.let { DownloadDialog(app, it) { askDl = null } }
 
     @Composable
     fun Poster(m: Modifier) = Box(m.aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF22252D))) {
@@ -463,6 +509,10 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
                         }
                         else -> {}
                     }
+                }
+                if (!app.isTv) IconButton({ if (dls[e.url] == null) askDl = all[i] }, Modifier.size(40.dp)) {
+                    Icon(if (dls[e.url] == null) Icons.Default.Download else Icons.Default.DownloadDone, "Descargar", Modifier.size(20.dp),
+                        tint = if (dls[e.url] == null) Color.Gray else Accent)
                 }
                 IconButton({
                     scope.launch {
@@ -549,7 +599,9 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     }
     // Si el formato no se reconoce se prueban alternativas: forzar HLS, o pedir el mismo vídeo como .ts/.m3u8/.mp4/.mkv
     var variant by remember { mutableIntStateOf(0) }
-    fun variants(url: String): List<MediaItem> {
+    fun variants(it: PlayItem): List<MediaItem> {
+        if (it.src != it.url) return listOf(MediaItem.fromUri(it.src))   // archivo descargado
+        val url = it.url
         val base = url.substringBeforeLast('.')
         val hls = androidx.media3.common.MimeTypes.APPLICATION_M3U8
         return listOf(
@@ -565,7 +617,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     fun load(i: Int, at: Long, v: Int = 0) {
         err = null; variant = v
         if (v == 0) startAt = at
-        player.setMediaItem(variants(list[i].url)[v], at)
+        player.setMediaItem(variants(list[i])[v], at)
         player.prepare(); player.playWhenReady = !paused
     }
     val listener = remember {
@@ -591,7 +643,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                 // Códec del vídeo que ha fallado, para explicarlo
                 val vf = player.videoFormat ?: player.currentTracks.groups.firstOrNull { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO }?.getTrackFormat(0)
                 val codec = vf?.let { f -> listOfNotNull(f.sampleMimeType?.substringAfter('/')?.uppercase(), f.codecs, if (f.width > 0) "${f.width}×${f.height}" else null).joinToString(" ") }
-                val n = variants(list[index].url).size
+                val n = variants(list[index]).size
                 if ((formatErr || decodeErr) && variant + 1 < n) {
                     // Otra versión del mismo vídeo (otro contenedor o transcodificada por el servidor)
                     err = "Probando otro formato… (${variant + 2} de $n)"
@@ -798,4 +850,129 @@ private fun TrackDialog(player: ExoPlayer, type: Int, close: () -> Unit) {
         confirmButton = { TextButton(close, Modifier.tvFocus(), colors = whiteBtn()) { Text("Cerrar") } },
         containerColor = Color(0xB31C1F27), iconContentColor = Accent, titleContentColor = Color.White, textContentColor = Color(0xFFDDDDDD)
     )
+}
+
+/** Aviso previo con el tamaño del archivo y el espacio libre; al aceptar, empieza la descarga. */
+@Composable
+fun DownloadDialog(app: App, it: PlayItem, close: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var size by remember { mutableStateOf<Long?>(null) }
+    var checked by remember { mutableStateOf(false) }
+    val free = remember { Downloads.free(ctx) }
+    val hls = it.url.substringBefore('?').endsWith(".m3u8", true)
+    LaunchedEffect(it.url) { if (!hls) size = Downloads.remoteSize(it.url); checked = true }
+    val tooBig = size != null && free in 0 until (size!! + 200L * 1048576)
+    AlertDialog(
+        onDismissRequest = close,
+        title = { Text("Descargar para ver sin conexión") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(it.title, color = Color.White)
+                when {
+                    hls -> Text("Este vídeo es una emisión por segmentos (HLS) y no se puede descargar.", color = Accent)
+                    !checked -> Row(verticalAlignment = Alignment.CenterVertically) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Accent); Text("  Consultando tamaño…")
+                    }
+                    else -> {
+                        Text("Tamaño del archivo: " + (size?.let { s -> Downloads.human(s) } ?: "desconocido (el servidor no lo indica)"),
+                            fontSize = 16.sp, color = Color.White)
+                        Text("Espacio libre en el móvil: ${Downloads.human(free)}", color = Color.Gray)
+                        if (tooBig) Text("No hay espacio suficiente.", color = Accent)
+                        Text("Usa la conexión de la lista mientras baja (mejor con wifi). Puedes ver el avance en la notificación y en Descargas.",
+                            color = Color.Gray, fontSize = 12.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton({
+                scope.launch {
+                    runCatching {
+                        val (dm, path) = Downloads.start(ctx, it.url, it.title)
+                        app.db.downloads().put(Download(it.url, it.title, it.poster, it.seriesKey, dm, path, size ?: 0, System.currentTimeMillis()))
+                    }.onSuccess { android.widget.Toast.makeText(ctx, "Descarga iniciada", android.widget.Toast.LENGTH_SHORT).show() }
+                        .onFailure { e -> android.widget.Toast.makeText(ctx, "No se pudo descargar: ${e.message}", android.widget.Toast.LENGTH_LONG).show() }
+                    close()
+                }
+            }, enabled = checked && !hls && !tooBig) { Text("Descargar") }
+        },
+        dismissButton = { TextButton(close) { Text("Cancelar") } }
+    )
+}
+
+/** Descargas del móvil: ver sin conexión y borrar. */
+@Composable
+fun DownloadsScreen(act: MainActivity, app: App, back: () -> Unit) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val list by app.db.downloads().all().collectAsState(null)
+    var states by remember { mutableStateOf<Map<Long, Downloads.State>>(emptyMap()) }
+    var playing by remember { mutableStateOf<PlayItem?>(null) }
+    var resumeAt by remember { mutableLongStateOf(0L) }
+    var confirm by remember { mutableStateOf<Download?>(null) }
+    LaunchedEffect(list) {
+        while (true) {
+            val l = list ?: emptyList()
+            states = Downloads.states(ctx, l.map { it.dmId })
+            delay(if (states.values.any { !it.ok && !it.failed }) 1000 else 5000)
+        }
+    }
+    playing?.let { p -> VodPlayer(act, app, listOf(p), 0, resumeAt) { playing = null }; return }
+    BackHandler { back() }
+    confirm?.let { d ->
+        AlertDialog(onDismissRequest = { confirm = null },
+            title = { Text("¿Borrar descarga?") },
+            text = { Text("${d.title}\nSe libera ${Downloads.human(maxOf(d.size, java.io.File(d.path).length()))}.") },
+            confirmButton = { TextButton({ scope.launch { Downloads.delete(ctx, app.db, d) }; confirm = null }) { Text("Borrar", color = Accent) } },
+            dismissButton = { TextButton({ confirm = null }) { Text("Cancelar") } })
+    }
+    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Row(Modifier.fillMaxWidth().padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+            Text("Descargas", color = Color.White, fontSize = 20.sp, modifier = Modifier.weight(1f))
+            Text("Libre: ${Downloads.human(Downloads.free(ctx))}  ", color = Color.Gray, fontSize = 12.sp)
+        }
+        Box(Modifier.fillMaxWidth().height(2.dp).background(Accent))
+        val l = list ?: return@Column
+        if (l.isEmpty()) Text("No hay descargas. Pulsa \"Descargar\" en una película o en el icono ⬇ de un episodio.",
+            Modifier.padding(16.dp), color = Color.Gray)
+        LazyColumn(contentPadding = PaddingValues(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(l, key = { it.url }) { d ->
+                val st = states[d.dmId]
+                val fileLen = java.io.File(d.path).length()
+                val ok = st?.ok == true || (st == null && d.size > 0 && fileLen >= d.size)
+                val total = (st?.total?.takeIf { it > 0 } ?: d.size)
+                Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(Color(0xFF1C1F27))
+                    .clickable(enabled = ok) {
+                        scope.launch {
+                            resumeAt = app.db.progress().get(d.url)?.takeIf { !it.watched }?.positionMs ?: 0
+                            playing = PlayItem(d.title, d.url, d.poster, d.seriesKey, android.net.Uri.fromFile(java.io.File(d.path)).toString())
+                        }
+                    }.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(56.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(6.dp)).background(Color(0xFF22252D))) {
+                        if (d.poster != null) AsyncImage(d.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                    }
+                    Column(Modifier.weight(1f).padding(horizontal = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(d.title, color = Color.White, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        when {
+                            ok -> Text("Descargada · ${Downloads.human(maxOf(fileLen, total))} · toca para ver", color = Accent, fontSize = 12.sp)
+                            st == null || st.failed -> Text("Falló la descarga (o se canceló). Bórrala y vuelve a intentarlo.", color = Accent, fontSize = 12.sp)
+                            else -> {
+                                val pct = if (total > 0) st.done.toFloat() / total else 0f
+                                Text(when (st.status) {
+                                    android.app.DownloadManager.STATUS_PAUSED -> "En pausa (esperando conexión)"
+                                    android.app.DownloadManager.STATUS_PENDING -> "En cola…"
+                                    else -> "Descargando ${Downloads.human(st.done)} de ${if (total > 0) Downloads.human(total) else "?"}"
+                                }, color = Color.Gray, fontSize = 12.sp)
+                                LinearProgressIndicator(progress = { pct.coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth().height(4.dp),
+                                    color = Accent, trackColor = Color(0xFF2C303A))
+                            }
+                        }
+                    }
+                    IconButton({ confirm = d }) { Icon(Icons.Default.Delete, "Borrar", tint = Color.Gray) }
+                }
+            }
+        }
+    }
 }

@@ -79,6 +79,10 @@ class Repo(private val db: AppDb) {
         val vbuf = ArrayList<Vod>(2000)
         var vfirst = true
         var vidx = 0
+        // Fecha de alta: lo ya visto conserva su fecha; lo nuevo, ahora (salvo la primera importación)
+        val known = if (p.type != "XTREAM") vodDao.addedMap(p.id).associate { it.url to it.added } else emptyMap()
+        val now = System.currentTimeMillis() / 1000
+        fun addedFor(u: String) = known[u] ?: if (known.isEmpty()) 0L else now
         suspend fun vflush() {
             if (vfirst && p.type != "XTREAM") { vodDao.clear(p.id, listOf("movie", "episode")); vfirst = false }
             if (vbuf.isNotEmpty()) { vodDao.insertAll(vbuf.toList()); vbuf.clear() }
@@ -146,7 +150,7 @@ class Repo(private val db: AppDb) {
                             if (kind != null) {
                                 val ep = if (kind == "episode") parseEpisode(nm) else null
                                 vbuf += Vod(playlistId = p.id, kind = kind, category = grp, name = nm, poster = pendingLogo?.ifBlank { null },
-                                    url = line, series = ep?.first ?: "", season = ep?.second ?: 0, episode = ep?.third ?: 0, idx = vidx++)
+                                    url = line, series = ep?.first ?: "", season = ep?.second ?: 0, episode = ep?.third ?: 0, idx = vidx++, added = addedFor(line))
                                 pendingName = null; pendingLogo = null; pendingGroup = null
                                 if (vbuf.size >= 2000) vflush()
                                 continue
@@ -207,7 +211,7 @@ class Repo(private val db: AppDb) {
         val catNames = HashMap<String, String>(); val order = HashMap<String, Int>()
         for (i in 0 until cats.length()) { val c = cats.getJSONObject(i); catNames[c.optString("category_id")] = c.optString("category_name"); order[c.optString("category_id")] = i }
         // Lectura en streaming: listas enormes sin agotar la memoria de la tele
-        class Row(val cat: String, val num: Int, val name: String, val img: String, val id: String, val ext: String, val year: String)
+        class Row(val cat: String, val num: Int, val name: String, val img: String, val id: String, val ext: String, val year: String, val added: Long)
         val rows = ArrayList<Row>()
         val req = Request.Builder().url("$b/player_api.php?$auth&action=$listAction").header("User-Agent", USER_AGENT).build()
         http.newCall(req).execute().use { r ->
@@ -222,7 +226,7 @@ class Repo(private val db: AppDb) {
             if (jr.peek() != android.util.JsonToken.BEGIN_ARRAY) error("Respuesta no válida del servidor")
             jr.beginArray()
             while (jr.hasNext()) {
-                var cat = ""; var num = 0; var name = ""; var img = ""; var id = ""; var ext = "mp4"; var year = ""
+                var cat = ""; var num = 0; var name = ""; var img = ""; var id = ""; var ext = "mp4"; var year = ""; var added = 0L
                 jr.beginObject()
                 while (jr.hasNext()) {
                     when (jr.nextName()) {
@@ -233,12 +237,13 @@ class Repo(private val db: AppDb) {
                         "stream_id", "series_id" -> id = str()
                         "container_extension" -> str().let { if (it.isNotBlank()) ext = it }
                         "year" -> str().let { if (it.isNotBlank() && it != "null") year = it }
+                        "added", "last_modified" -> str().toLongOrNull()?.let { if (it > added) added = it }
                         "releaseDate", "release_date" -> str().let { if (year.isBlank() && it.length >= 4) year = it.take(4) }
                         else -> jr.skipValue()
                     }
                 }
                 jr.endObject()
-                rows += Row(cat, num, name, img, id, ext, year)
+                rows += Row(cat, num, name, img, id, ext, year, added)
             }
         }
         if (rows.isEmpty()) error("El servidor devolvió la lista vacía")
@@ -246,8 +251,8 @@ class Repo(private val db: AppDb) {
         val out = rows.mapIndexed { i, o ->
             val cat = catNames[o.cat] ?: "Sin categoría"
             if (kind == "movie") Vod(playlistId = p0.id, kind = "movie", category = cat, name = o.name, poster = o.img.ifBlank { null },
-                url = "$b/movie/${p.username}/${p.password}/${o.id}.${o.ext}", year = o.year, idx = i)
-            else Vod(playlistId = p0.id, kind = "series", category = cat, name = o.name, poster = o.img.ifBlank { null }, url = o.id, year = o.year, idx = i)
+                url = "$b/movie/${p.username}/${p.password}/${o.id}.${o.ext}", year = o.year, idx = i, added = o.added)
+            else Vod(playlistId = p0.id, kind = "series", category = cat, name = o.name, poster = o.img.ifBlank { null }, url = o.id, year = o.year, idx = i, added = o.added)
         }
         // Borrar e insertar de una vez: la pantalla nunca ve la lista vacía a medias
         db.withTransaction {

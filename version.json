@@ -1,182 +1,187 @@
 {
- "versionCode": 66,
- "versionName": "1.31",
- "notes": "Si un vídeo no se puede decodificar se prueban otros formatos y se explica qué códec falla",
- "history": [
-  {
-   "code": 66,
-   "name": "1.31",
-   "notes": "Si un vídeo no se puede decodificar se prueban otros formatos y se explica qué códec falla"
-  },
-  {
-   "code": 65,
-   "name": "1.30",
-   "notes": "Nuevo logo (C + play) en el icono, la app y el banner de Fire TV"
-  },
-  {
-   "code": 64,
-   "name": "1.29",
-   "notes": "Pantallas estrechas: la versión pasa debajo del logo y los botones de la ficha de la peli se colocan uno debajo de otro"
-  },
-  {
-   "code": 63,
-   "name": "1.28",
-   "notes": "Nuevo menú TV / Películas / Series estilo banner"
-  },
-  {
-   "code": 62,
-   "name": "1.27",
-   "notes": "Móvil en horizontal: TV, Películas y Series en fila, con el texto visible"
-  },
-  {
-   "code": 61,
-   "name": "1.26",
-   "notes": "Series: si el servidor no responde se reintenta hasta 6 veces mostrando el intento; tamaño de letra limitado para que no se descuadre"
-  },
-  {
-   "code": 60,
-   "name": "1.25",
-   "notes": "Pelis/series con formato no reconocido: se prueban otros formatos automáticamente"
-  },
-  {
-   "code": 59,
-   "name": "1.24",
-   "notes": "Al salir de una peli, serie o episodio se vuelve al mismo sitio de la lista, con esa marcada"
-  },
-  {
-   "code": 58,
-   "name": "1.23",
-   "notes": "Tocar el logo dentro de una lista vuelve al menú TV / Pelis / Series"
-  },
-  {
-   "code": 57,
-   "name": "1.22",
-   "notes": "Continuar viendo: también se quita manteniendo OK sobre la peli"
-  },
-  {
-   "code": 56,
-   "name": "1.21",
-   "notes": "Barra de avance con el mando en pelis y series; aspa de Continuar viendo accesible en TV"
-  },
-  {
-   "code": 55,
-   "name": "1.20",
-   "notes": "Subtítulos en pelis y series; series cargan con hasta 10 intentos; nueva pantalla de serie con temporadas bajo la carátula y capítulos legibles"
-  },
-  {
-   "code": 54,
-   "name": "1.19",
-   "notes": "Botón de pista de audio en pelis y series"
-  },
-  {
-   "code": 53,
-   "name": "1.18",
-   "notes": "Series más fiables: reintentos, carga sin vaciar la lista, otro formato de episodios y botón Reintentar"
-  },
-  {
-   "code": 52,
-   "name": "1.17",
-   "notes": "Continuar viendo con título a la derecha y aspa para quitar; sin puntuación en listados; títulos más pequeños en TV"
-  },
-  {
-   "code": 51,
-   "name": "1.16",
-   "notes": "Atrás del mando sale de la reproducción de pelis y series"
-  },
-  {
-   "code": 50,
-   "name": "1.15",
-   "notes": "Las novedades de actualización acumulan todos los cambios desde tu versión"
-  },
-  {
-   "code": 49,
-   "name": "1.14",
-   "notes": "10 carátulas por fila en TV"
-  },
-  {
-   "code": 48,
-   "name": "1.13",
-   "notes": "Pelis con buffer fijo de 60 s, info técnica, ventana flotante y Atrás al listado"
-  },
-  {
-   "code": 47,
-   "name": "1.12",
-   "notes": "Reproductor de pelis con buffer y pausa propios, orden por año, cabecera bajo la barra de estado"
-  },
-  {
-   "code": 46,
-   "name": "1.11",
-   "notes": "Pelis y Series (Xtream y M3U), continuar viendo, vistos, siguiente episodio"
-  },
-  {
-   "code": 45,
-   "name": "1.10",
-   "notes": "Desfase de radio hasta +60 s"
-  },
-  {
-   "code": 44,
-   "name": "1.09",
-   "notes": "Barra deslizante para el desfase de la radio"
-  },
-  {
-   "code": 43,
-   "name": "1.08",
-   "notes": "Icono rectangular en TV, diálogo de fijar usable con mando, fijos solo en la raíz, menú radio mejorado"
-  },
-  {
-   "code": 42,
-   "name": "1.07",
-   "notes": "Estado de la conexión en la info técnica (velocidad, ping, errores)"
-  },
-  {
-   "code": 41,
-   "name": "1.06",
-   "notes": "Retraso de radio con flechas y casilla; menú de opciones traslúcido"
-  },
-  {
-   "code": 40,
-   "name": "1.05",
-   "notes": "Menú de opciones por secciones; cerrar la ventana flotante cierra la app"
-  },
-  {
-   "code": 39,
-   "name": "1.04",
-   "notes": "APK reducido (R8, recursos sin usar, solo ARM)"
-  },
-  {
-   "code": 38,
-   "name": "1.03",
-   "notes": "TV con fijos a la derecha y OK largo para fijar; sin retroceder ni canal anterior"
-  },
-  {
-   "code": 37,
-   "name": "1.02",
-   "notes": "Opciones navegables con mando (aspecto en una fila, desfase con botones)"
-  },
-  {
-   "code": 36,
-   "name": "1.01",
-   "notes": "Radio Onda Cero con enlace fijo y desfase en segundos"
-  },
-  {
-   "code": 35,
-   "name": "1.0",
-   "notes": "Quitar sincronía de audio"
-  },
-  {
-   "code": 34,
-   "name": "0.99",
-   "notes": "Sincronía de audio solo si se ajusta (no tocar el audio por defecto)"
-  },
-  {
-   "code": 33,
-   "name": "0.98",
-   "notes": "Radio Onda Cero como pista de audio con retraso ajustable"
-  },
-  {
-   "code": 32,
-   "name": "0.97",
-   "notes": "Panel de canales, canal anterior, retroceder/directo, sincronía de audio"
-  }
- ]
+  "versionCode": 67,
+  "versionName": "1.32",
+  "notes": "Nueva carpeta «Añadidas recientemente» en Películas y Series (últimos 30 días, con las carpetas de la lista dentro, p. ej. por idioma). En el móvil: descargar pelis y episodios para verlos sin conexión (avisa antes del tamaño), con sección Descargas para verlas y borrarlas.",
+  "history": [
+    {
+      "code": 67,
+      "name": "1.32",
+      "notes": "Nueva carpeta «Añadidas recientemente» en Películas y Series (últimos 30 días, con las carpetas de la lista dentro, p. ej. por idioma). En el móvil: descargar pelis y episodios para verlos sin conexión (avisa antes del tamaño), con sección Descargas para verlas y borrarlas."
+    },
+    {
+      "code": 66,
+      "name": "1.31",
+      "notes": "Si un vídeo no se puede decodificar se prueban otros formatos y se explica qué códec falla"
+    },
+    {
+      "code": 65,
+      "name": "1.30",
+      "notes": "Nuevo logo (C + play) en el icono, la app y el banner de Fire TV"
+    },
+    {
+      "code": 64,
+      "name": "1.29",
+      "notes": "Pantallas estrechas: la versión pasa debajo del logo y los botones de la ficha de la peli se colocan uno debajo de otro"
+    },
+    {
+      "code": 63,
+      "name": "1.28",
+      "notes": "Nuevo menú TV / Películas / Series estilo banner"
+    },
+    {
+      "code": 62,
+      "name": "1.27",
+      "notes": "Móvil en horizontal: TV, Películas y Series en fila, con el texto visible"
+    },
+    {
+      "code": 61,
+      "name": "1.26",
+      "notes": "Series: si el servidor no responde se reintenta hasta 6 veces mostrando el intento; tamaño de letra limitado para que no se descuadre"
+    },
+    {
+      "code": 60,
+      "name": "1.25",
+      "notes": "Pelis/series con formato no reconocido: se prueban otros formatos automáticamente"
+    },
+    {
+      "code": 59,
+      "name": "1.24",
+      "notes": "Al salir de una peli, serie o episodio se vuelve al mismo sitio de la lista, con esa marcada"
+    },
+    {
+      "code": 58,
+      "name": "1.23",
+      "notes": "Tocar el logo dentro de una lista vuelve al menú TV / Pelis / Series"
+    },
+    {
+      "code": 57,
+      "name": "1.22",
+      "notes": "Continuar viendo: también se quita manteniendo OK sobre la peli"
+    },
+    {
+      "code": 56,
+      "name": "1.21",
+      "notes": "Barra de avance con el mando en pelis y series; aspa de Continuar viendo accesible en TV"
+    },
+    {
+      "code": 55,
+      "name": "1.20",
+      "notes": "Subtítulos en pelis y series; series cargan con hasta 10 intentos; nueva pantalla de serie con temporadas bajo la carátula y capítulos legibles"
+    },
+    {
+      "code": 54,
+      "name": "1.19",
+      "notes": "Botón de pista de audio en pelis y series"
+    },
+    {
+      "code": 53,
+      "name": "1.18",
+      "notes": "Series más fiables: reintentos, carga sin vaciar la lista, otro formato de episodios y botón Reintentar"
+    },
+    {
+      "code": 52,
+      "name": "1.17",
+      "notes": "Continuar viendo con título a la derecha y aspa para quitar; sin puntuación en listados; títulos más pequeños en TV"
+    },
+    {
+      "code": 51,
+      "name": "1.16",
+      "notes": "Atrás del mando sale de la reproducción de pelis y series"
+    },
+    {
+      "code": 50,
+      "name": "1.15",
+      "notes": "Las novedades de actualización acumulan todos los cambios desde tu versión"
+    },
+    {
+      "code": 49,
+      "name": "1.14",
+      "notes": "10 carátulas por fila en TV"
+    },
+    {
+      "code": 48,
+      "name": "1.13",
+      "notes": "Pelis con buffer fijo de 60 s, info técnica, ventana flotante y Atrás al listado"
+    },
+    {
+      "code": 47,
+      "name": "1.12",
+      "notes": "Reproductor de pelis con buffer y pausa propios, orden por año, cabecera bajo la barra de estado"
+    },
+    {
+      "code": 46,
+      "name": "1.11",
+      "notes": "Pelis y Series (Xtream y M3U), continuar viendo, vistos, siguiente episodio"
+    },
+    {
+      "code": 45,
+      "name": "1.10",
+      "notes": "Desfase de radio hasta +60 s"
+    },
+    {
+      "code": 44,
+      "name": "1.09",
+      "notes": "Barra deslizante para el desfase de la radio"
+    },
+    {
+      "code": 43,
+      "name": "1.08",
+      "notes": "Icono rectangular en TV, diálogo de fijar usable con mando, fijos solo en la raíz, menú radio mejorado"
+    },
+    {
+      "code": 42,
+      "name": "1.07",
+      "notes": "Estado de la conexión en la info técnica (velocidad, ping, errores)"
+    },
+    {
+      "code": 41,
+      "name": "1.06",
+      "notes": "Retraso de radio con flechas y casilla; menú de opciones traslúcido"
+    },
+    {
+      "code": 40,
+      "name": "1.05",
+      "notes": "Menú de opciones por secciones; cerrar la ventana flotante cierra la app"
+    },
+    {
+      "code": 39,
+      "name": "1.04",
+      "notes": "APK reducido (R8, recursos sin usar, solo ARM)"
+    },
+    {
+      "code": 38,
+      "name": "1.03",
+      "notes": "TV con fijos a la derecha y OK largo para fijar; sin retroceder ni canal anterior"
+    },
+    {
+      "code": 37,
+      "name": "1.02",
+      "notes": "Opciones navegables con mando (aspecto en una fila, desfase con botones)"
+    },
+    {
+      "code": 36,
+      "name": "1.01",
+      "notes": "Radio Onda Cero con enlace fijo y desfase en segundos"
+    },
+    {
+      "code": 35,
+      "name": "1.0",
+      "notes": "Quitar sincronía de audio"
+    },
+    {
+      "code": 34,
+      "name": "0.99",
+      "notes": "Sincronía de audio solo si se ajusta (no tocar el audio por defecto)"
+    },
+    {
+      "code": 33,
+      "name": "0.98",
+      "notes": "Radio Onda Cero como pista de audio con retraso ajustable"
+    },
+    {
+      "code": 32,
+      "name": "0.97",
+      "notes": "Panel de canales, canal anterior, retroceder/directo, sincronía de audio"
+    }
+  ]
 }

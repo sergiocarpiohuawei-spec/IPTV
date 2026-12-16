@@ -68,6 +68,7 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
                 actions = {
                     if (app.isTv) IconButton({ go(Screen.Receiver) }) { Icon(Icons.Default.CastConnected, "Modo receptor") }
                     else IconButton({ sendingLists = true }, enabled = !l0.isNullOrEmpty()) { Icon(Icons.Default.Upload, "Enviar listas a la TV") }
+                    if (!app.isTv) IconButton({ go(Screen.Downloads(null)) }) { Icon(Icons.Default.DownloadForOffline, "Descargas") }
                     IconButton({ showUpdate = true }) {
                         BadgedBox(badge = { if (hasUpdate) Badge() }) { Icon(Icons.Default.SystemUpdate, "Buscar actualizaciones") }
                     }
