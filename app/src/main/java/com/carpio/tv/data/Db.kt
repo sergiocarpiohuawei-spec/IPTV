@@ -156,8 +156,6 @@ interface VodDao {
     fun recentIn(pid: Long, kind: String, c: String, since: Long): Flow<List<Vod>>
     @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND category=:c AND added >= :since GROUP BY series ORDER BY MAX(added) DESC")
     fun m3uSeriesRecentIn(pid: Long, c: String, since: Long): Flow<List<Vod>>
-    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind='movie' AND name LIKE '%' || :q || '%' LIMIT 60")
-    suspend fun moviesLike(pid: Long, q: String): List<Vod>
     @Query("SELECT url, added FROM Vod WHERE playlistId=:pid AND kind IN ('movie','episode')")
     suspend fun addedMap(pid: Long): List<UrlAdded>
 }

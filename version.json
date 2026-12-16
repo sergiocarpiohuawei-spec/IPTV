@@ -1,8 +1,13 @@
 {
-  "versionCode": 68,
-  "versionName": "1.33",
-  "notes": "Al descargar una peli, si la lista tiene varias versiones (4K, 1080p, 720p…) puedes elegir la que ocupe menos. Si falla la actualización de una lista se conserva la anterior. Al borrar una lista se borra también su catálogo de pelis y series.",
+  "versionCode": 69,
+  "versionName": "1.34",
+  "notes": "Quitada la elección de versión al descargar (vuelve la descarga directa con aviso de tamaño). En el móvil, las carátulas de pelis y series salen siempre 3 por fila en vertical, en cualquier teléfono.",
   "history": [
+    {
+      "code": 69,
+      "name": "1.34",
+      "notes": "Quitada la elección de versión al descargar (vuelve la descarga directa con aviso de tamaño). En el móvil, las carátulas de pelis y series salen siempre 3 por fila en vertical, en cualquier teléfono."
+    },
     {
       "code": 68,
       "name": "1.33",
