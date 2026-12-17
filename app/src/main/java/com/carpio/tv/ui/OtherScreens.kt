@@ -76,6 +76,17 @@ fun SettingsScreen(app: App, back: () -> Unit) {
                 listOf(3, 10, 30, 60).forEach { v -> TextButton({ set(v) }, Modifier.tvFocus()) { Text("${v}s") } }
             }
             Spacer(Modifier.height(24.dp))
+            var mix by remember { mutableStateOf(app.prefs.stereoMix) }
+            Row(Modifier.fillMaxWidth().tvFocus().clickable { mix = !mix; app.prefs.stereoMix = mix },
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Voces claras (mezclar 5.1 a estéreo)", style = MaterialTheme.typography.titleMedium)
+                    Text("Si en algún canal, peli o serie se oye la música pero no las voces, déjalo activado. Desactívalo solo si tienes barra de sonido o equipo 5.1.",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Switch(mix, null)
+            }
+            Spacer(Modifier.height(24.dp))
             Text("Relación de aspecto por defecto", style = MaterialTheme.typography.titleMedium)
             var asp by remember { mutableIntStateOf(app.prefs.aspectMode) }
             listOf("Ajustar", "Rellenar", "Zoom").forEachIndexed { i, label ->

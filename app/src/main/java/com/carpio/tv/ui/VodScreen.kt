@@ -624,8 +624,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
         // Pelis y series: arranca con 5 s y sigue cargando (también en pausa) hasta 60 s
         val maxMs = 60_000
         val startMs = 5_000
-        return ExoPlayer.Builder(act, DefaultRenderersFactory(act).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-            .setEnableDecoderFallback(true))
+        return ExoPlayer.Builder(act, playerRenderers(act, app.prefs.stereoMix))
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
                 .setBufferDurationsMs(maxMs, maxMs, startMs, startMs).build())
             .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(act,

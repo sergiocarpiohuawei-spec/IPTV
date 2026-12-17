@@ -41,9 +41,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     private fun build(): ExoPlayer {
         val bufMs = effectiveBuffer * 1000
         // FFmpeg como decodificador de audio de respaldo: AC3, E-AC3, MP2, DTS… que muchos móviles no traen
-        val renderers = DefaultRenderersFactory(ctx)
-            .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
-            .setEnableDecoderFallback(true)
+        val renderers = playerRenderers(ctx, (ctx.applicationContext as com.carpio.tv.App).prefs.stereoMix)
         return ExoPlayer.Builder(ctx, renderers)
             .setLoadControl(
                 DefaultLoadControl.Builder()

@@ -12,6 +12,10 @@ class Prefs(c: Context) {
     var aspectMode: Int
         get() = sp.getInt("aspect", 0)
         set(v) = sp.edit().putInt("aspect", v).apply()
+    /** Mezclar el audio 5.1 a estéreo en la app (voces claras). */
+    var stereoMix: Boolean
+        get() = sp.getBoolean("stereoMix", true)
+        set(v) = sp.edit().putBoolean("stereoMix", v).apply()
     /** Emisora de radio usada como pista de audio alternativa. */
     var radioUrl: String
         get() = sp.getString("radioUrl", null) ?: DEFAULT_RADIO

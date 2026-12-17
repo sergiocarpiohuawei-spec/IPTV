@@ -1,8 +1,13 @@
 {
-  "versionCode": 76,
-  "versionName": "1.41",
-  "notes": "Arreglado el logo de la app en el menú del Fire TV / Android TV (salía ampliado y cortado).",
+  "versionCode": 77,
+  "versionName": "1.42",
+  "notes": "Voces claras: el audio 5.1 se mezcla a estéreo en la app con las voces bien presentes (había contenidos en los que se oía la música pero no los diálogos). Se puede desactivar en Ajustes si usas barra de sonido 5.1.",
   "history": [
+    {
+      "code": 77,
+      "name": "1.42",
+      "notes": "Voces claras: el audio 5.1 se mezcla a estéreo en la app con las voces bien presentes (había contenidos en los que se oía la música pero no los diálogos). Se puede desactivar en Ajustes si usas barra de sonido 5.1."
+    },
     {
       "code": 76,
       "name": "1.41",
