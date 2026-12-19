@@ -46,20 +46,31 @@ class ReceiverServer(private val ctx: Context, private val onCommand: (String, S
             while (!ss.isClosed) {
                 val s = runCatching { ss.accept() }.getOrNull() ?: break
                 runCatching {
-                    s.soTimeout = 5000
-                    val inp = s.getInputStream().bufferedReader()
-                    val first = inp.readLine() ?: ""
+                    s.soTimeout = 15000
+                    // Se lee en bytes: Content-Length cuenta bytes, y con tildes/ñ (UTF-8) no coincide con los caracteres
+                    val inp = java.io.BufferedInputStream(s.getInputStream())
+                    fun line(): String? {
+                        val b = java.io.ByteArrayOutputStream()
+                        while (true) {
+                            val c = inp.read()
+                            if (c < 0) return if (b.size() == 0) null else b.toString("UTF-8")
+                            if (c == '\n'.code) return b.toString("UTF-8").trimEnd('\r')
+                            b.write(c)
+                        }
+                    }
+                    val first = line() ?: ""
                     var len = 0
                     while (true) {
-                        val l = inp.readLine() ?: break
+                        val l = line() ?: break
                         if (l.isEmpty()) break
                         if (l.startsWith("Content-Length:", true)) len = l.substringAfter(':').trim().toInt()
                     }
-                    val body = CharArray(len).also { var r = 0; while (r < len) { val n = inp.read(it, r, len - r); if (n < 0) break; r += n } }
+                    val bytes = ByteArray(len).also { var r = 0; while (r < len) { val n = inp.read(it, r, len - r); if (n < 0) break; r += n } }
+                    val body = String(bytes, Charsets.UTF_8)
                     val path = first.split(" ").getOrNull(1) ?: ""
                     when {
-                        path.startsWith("/play") -> String(body).let { b -> main.post { onCommand("play", b) } }
-                        path.startsWith("/lists") -> String(body).let { b -> main.post { onCommand("lists", b) } }
+                        path.startsWith("/play") -> body.let { b -> main.post { onCommand("play", b) } }
+                        path.startsWith("/lists") -> body.let { b -> main.post { onCommand("lists", b) } }
                         path.startsWith("/stop") -> main.post { onCommand("stop", "") }
                     }
                     s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK".toByteArray())

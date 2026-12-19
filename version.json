@@ -1,8 +1,13 @@
 {
-  "versionCode": 80,
-  "versionName": "1.45",
-  "notes": "Buscar en Pelis y Series dentro de una carpeta (p. ej. un idioma) busca solo en esa carpeta; desde fuera, en todo. En la tele, tras escribir la búsqueda, ▼ (o Buscar en el teclado) baja directamente a los resultados, también en TV en directo. Nuevo en el móvil: botón «Ver en la TV» en la ficha de una película para enviarla a CarpioTV de la tele (sigue donde la dejaste).",
+  "versionCode": 81,
+  "versionName": "1.46",
+  "notes": "Arreglado el error «unexpected end of stream» al enviar listas y favoritas a la TV (fallaba con nombres con tildes o ñ). Hay que actualizar también la app de la tele.",
   "history": [
+    {
+      "code": 81,
+      "name": "1.46",
+      "notes": "Arreglado el error «unexpected end of stream» al enviar listas y favoritas a la TV (fallaba con nombres con tildes o ñ). Hay que actualizar también la app de la tele."
+    },
     {
       "code": 80,
       "name": "1.45",
