@@ -188,10 +188,11 @@ suspend fun castStop(t: CastTarget) = withContext(Dispatchers.IO) {
     }
 }
 
-suspend fun castTo(t: CastTarget, url: String, name: String) = withContext(Dispatchers.IO) {
+suspend fun castTo(t: CastTarget, url: String, name: String, extra: JSONObject? = null) = withContext(Dispatchers.IO) {
     when (t) {
         is CastTarget.Carpio -> {
-            val body = JSONObject().put("url", url).put("name", name).toString()
+            // extra: datos de peli/episodio (vod, carátula, posición) para que la tele lo abra en su reproductor de pelis
+            val body = (extra ?: JSONObject()).put("url", url).put("name", name).toString()
                 .toRequestBody("application/json".toMediaType())
             castHttp.newCall(Request.Builder().url("http://${t.host}:${t.port}/play").post(body).build())
                 .execute().use { if (!it.isSuccessful) error("HTTP ${it.code}") }

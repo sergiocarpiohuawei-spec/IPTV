@@ -219,6 +219,9 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
       )
       Box(Modifier.fillMaxWidth().height(2.dp).background(Accent))
       // Buscador en su propia fila, a todo el ancho
+      val firstChFocus = remember { androidx.compose.ui.focus.FocusRequester() }
+      val fm = androidx.compose.ui.platform.LocalFocusManager.current
+      fun toChannels() { if (runCatching { firstChFocus.requestFocus() }.isFailure) fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }
       if (searching) {
           val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
           LaunchedEffect(Unit) { runCatching { searchFocus.requestFocus() } }
@@ -233,7 +236,12 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                   focusedContainerColor = Color(0xFF22252D), unfocusedContainerColor = Color(0xFF22252D),
                   focusedIndicatorColor = Accent
               ),
-              modifier = Modifier.fillMaxWidth().focusRequester(searchFocus)
+              modifier = Modifier.fillMaxWidth().focusRequester(searchFocus).onPreviewKeyEvent { e ->
+                  // Con el mando: ▼ baja a los canales encontrados
+                  if (e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && e.nativeKeyEvent.action == android.view.KeyEvent.ACTION_DOWN) { toChannels(); true } else false
+              },
+              keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+              keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { scope.launch { kotlinx.coroutines.delay(200); toChannels() } })
           )
       }
       CastBar()
@@ -282,7 +290,8 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                                 containerColor = if (sel) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent
                             ),
                             trailingContent = if (ch.name in pinnedNames) ({ Icon(Icons.Default.PushPin, "Fijo", tint = Accent, modifier = Modifier.size(18.dp)) }) else null,
-                            modifier = Modifier.let { if (sel) it.focusRequester(playingFocus) else it }.tvFocus()
+                            modifier = Modifier.let { if (sel) it.focusRequester(playingFocus) else it }
+                                .let { if (ch.id == channels.firstOrNull()?.id) it.focusRequester(firstChFocus) else it }.tvFocus()
                                 .tvLongPress { pinTarget = ch }
                                 .combinedClickable(onLongClick = { pinTarget = ch }) {
                                 // Tele: 1.er OK = miniatura, 2.º OK sobre el mismo canal = pantalla completa

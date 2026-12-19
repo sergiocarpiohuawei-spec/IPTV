@@ -15,9 +15,12 @@ import androidx.compose.ui.unit.dp
 import com.carpio.tv.data.*
 import kotlinx.coroutines.launch
 
-/** Busca TVs en la wifi y envía el canal. onSent se llama tras enviarlo con éxito. */
 @Composable
-fun CastDialog(channel: Channel, onDismiss: () -> Unit, onSent: () -> Unit) {
+fun CastDialog(channel: Channel, onDismiss: () -> Unit, onSent: () -> Unit) = CastDialog(channel.name, channel.url, null, onDismiss, onSent)
+
+/** Busca TVs en la wifi y envía el canal (o la peli). onSent se llama tras enviarlo con éxito. */
+@Composable
+fun CastDialog(name: String, url: String, extra: org.json.JSONObject?, onDismiss: () -> Unit, onSent: () -> Unit) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val targets = remember { mutableStateListOf<CastTarget>() }
@@ -32,7 +35,7 @@ fun CastDialog(channel: Channel, onDismiss: () -> Unit, onSent: () -> Unit) {
     fun send(t: CastTarget) {
         sending = t.name; error = null
         scope.launch {
-            runCatching { castTo(t, channel.url, channel.name) }
+            runCatching { castTo(t, url, name, extra?.let { org.json.JSONObject(it.toString()) }) }
                 .onSuccess { activeCast.value = t; onSent() }
                 .onFailure { error = "No se pudo enviar a ${t.name}: ${it.message}"; sending = null }
         }
@@ -43,7 +46,7 @@ fun CastDialog(channel: Channel, onDismiss: () -> Unit, onSent: () -> Unit) {
         title = { Text("Enviar a TV") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text(channel.name, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
+                Text(name, style = MaterialTheme.typography.bodySmall, color = Color.Gray)
                 if (sending != null) {
                     Row { CircularProgressIndicator(Modifier.size(20.dp)); Text("  Enviando a $sending…") }
                 } else {

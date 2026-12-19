@@ -183,9 +183,16 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val dls by app.db.downloads().all().collectAsState(emptyList())
     val dlMap = remember(dls) { dls.associateBy { it.url } }
+    val searchCat = category?.let { c -> when { c == FAV || c == RECENT -> null; c.startsWith(RECENT + SEP) -> c.substringAfter(SEP); else -> c } }
+    val firstItemFocus = remember { FocusRequester() }
+    fun toResults() { if (runCatching { firstItemFocus.requestFocus() }.isFailure) focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }
     val itemsRaw by remember(dbKind, category, query) {
         when {
-            query.isNotBlank() -> if (dbKind == "episode") dao.m3uSeriesSearch(id, query) else dao.search(id, dbKind, query)
+            // Dentro de una carpeta (p. ej. un idioma) se busca solo en ella
+            query.isNotBlank() && category == FAV -> app.db.favs().all(id, favKind).let { f -> kotlinx.coroutines.flow.flow { f.collect { l ->
+                emit(l.filter { it.name.contains(query.trim(), ignoreCase = true) }.map { it.toVod() }) } } }
+            query.isNotBlank() && searchCat != null -> if (dbKind == "episode") dao.m3uSeriesSearchIn(id, searchCat, query.trim()) else dao.searchIn(id, dbKind, searchCat, query.trim())
+            query.isNotBlank() -> if (dbKind == "episode") dao.m3uSeriesSearch(id, query.trim()) else dao.search(id, dbKind, query.trim())
             category == null -> kotlinx.coroutines.flow.flowOf(emptyList())
             category == FAV -> app.db.favs().all(id, favKind).let { f -> kotlinx.coroutines.flow.flow { f.collect { l -> emit(l.map { it.toVod() }) } } }
             category!!.startsWith(RECENT + SEP) -> category!!.substringAfter(SEP).let { c ->
@@ -324,7 +331,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 }
                 items(items, key = { it.id }) { v ->
                     PosterCard(v.name, v.poster, if (v.kind == "movie") prog[v.url] else null,
-                        if (v.id == lastId) Modifier.focusRequester(itemFocus) else Modifier, small = app.isTv,
+                        (if (v.id == lastId) Modifier.focusRequester(itemFocus) else Modifier).let { m -> if (v.id == items.firstOrNull()?.id) m.focusRequester(firstItemFocus) else m }, small = app.isTv,
                         isNew = v.added >= since, quality = qualityOf(v.name), tv = app.isTv,
                         dim = focusedPoster != null && focusedPoster != v.id, onFocus = { f -> if (f) focusedPoster = v.id else if (focusedPoster == v.id) focusedPoster = null },
                         fav = v.url in favUrls, onLong = { favAsk = v }) {
@@ -362,15 +369,12 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
             fontSize = 12.sp, color = Color(0xFFAAAAAA), maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(8.dp).onPreviewKeyEvent { e ->
                 // Con el mando: ▼ baja a los resultados
-                if (e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && e.type == KeyEventType.KeyDown) {
-                    focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down); true
-                } else false
+                if (e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && e.type == KeyEventType.KeyDown) { toResults(); true } else false
             },
-            placeholder = { Text("Buscar en $title") }, singleLine = true,
+            placeholder = { Text(if (category == FAV) "Buscar en favoritas" else searchCat?.let { "Buscar en $it" } ?: "Buscar en todas las $title") }, singleLine = true,
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
-                focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
-                scope.launch { delay(150); focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }
+                scope.launch { delay(200); toResults() }
             }),
             trailingIcon = { IconButton({ searching = false; query = "" }) { Icon(Icons.Default.Close, "Cerrar") } })
         if (loading) {
@@ -477,6 +481,13 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, dl: Downlo
     val wide = app.isTv || cfg.screenWidthDp > cfg.screenHeightDp
     val resume = pr != null && !pr.watched && pr.positionMs > 0
     var askDl by remember { mutableStateOf(false) }
+    var casting by remember { mutableStateOf(false) }
+    val ctx0 = androidx.compose.ui.platform.LocalContext.current
+    if (casting) CastDialog(v.name, v.url, org.json.JSONObject().put("vod", true).put("poster", v.poster ?: "")
+        .put("pos", if (resume) pr!!.positionMs else 0L), onDismiss = { casting = false }) {
+        casting = false
+        android.widget.Toast.makeText(ctx0, "Reproduciendo en la TV", android.widget.Toast.LENGTH_SHORT).show()
+    }
     @Composable
     fun Poster(w: androidx.compose.ui.unit.Dp) = Box(Modifier.width(w).aspectRatio(2f / 3f).clip(RoundedCornerShape(8.dp)).background(Color(0xFF22252D))) {
         if (v.poster != null) AsyncImage(v.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -497,6 +508,10 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, dl: Downlo
         OutlinedButton(onFav, bm.tvFocus(), colors = whiteBtn()) {
             Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, null, tint = if (fav) Color(0xFFFFC107) else Color.White)
             Text(if (fav) " Favorita" else " Añadir a favoritas", maxLines = 1)
+        }
+        // Solo móvil: enviarla a CarpioTV en la tele (sigue donde la dejaste)
+        if (!app.isTv) OutlinedButton({ casting = true }, bm, colors = whiteBtn()) {
+            Icon(Icons.Default.Cast, null); Text(" Ver en la TV", maxLines = 1)
         }
         // Solo móvil: descargar para verla sin conexión
         if (!app.isTv) OutlinedButton({ if (dl == null) askDl = true }, bm, colors = whiteBtn()) {

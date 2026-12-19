@@ -23,15 +23,25 @@ fun ReceiverScreen(act: MainActivity, app: App, openLists: () -> Unit) {
     val ctl = remember { PlayerController(act, app.prefs.bufferSeconds, app.prefs.aspectMode) }
     DisposableEffect(Unit) { onDispose { ctl.release() } }
     val cmd = incoming.value
+    // Peli o episodio enviado desde el móvil: se abre en el reproductor de pelis (con avance, pistas, etc.)
+    var vod by remember { mutableStateOf<Pair<PlayItem, Long>?>(null) }
     LaunchedEffect(cmd) {
         if (cmd == null) return@LaunchedEffect
-        if (cmd == "stop") ctl.stop()
+        if (cmd == "stop") { ctl.stop(); vod = null }
         else runCatching {
             val j = org.json.JSONObject(cmd)
-            ctl.play(Channel(0, 0, "", j.optString("name"), null, j.getString("url"), 0), emptyList())
+            if (j.optBoolean("vod")) {
+                ctl.stop(); vod = null
+                kotlinx.coroutines.delay(50)
+                vod = PlayItem(j.optString("name"), j.getString("url"), j.optString("poster").ifBlank { null }, j.optString("seriesKey")) to j.optLong("pos")
+            } else {
+                vod = null
+                ctl.play(Channel(0, 0, "", j.optString("name"), null, j.getString("url"), 0), emptyList())
+            }
         }
         incoming.value = null
     }
+    vod?.let { (it, pos) -> key(it.url) { VodPlayer(act, app, listOf(it), 0, pos) { vod = null } }; return }
     BackHandler(ctl.current != null) { ctl.stop() }
     if (ctl.current != null) { TvPlayer(ctl) { app.prefs.bufferSeconds = it; ctl.setBuffer(it) }; return }
     Column(

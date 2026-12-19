@@ -1,8 +1,13 @@
 {
-  "versionCode": 78,
-  "versionName": "1.43",
-  "notes": "Favoritas en Pelis y Series: mantén pulsado OK (o la carátula) para añadir, y la estrella ★ de arriba abre la carpeta. Al enviar listas a la TV se envían también las favoritas. En la tele, Atrás con el catálogo bajado sube arriba y pone el foco en la lupa; tras buscar, ▼ baja a los resultados. En series, arriba a la derecha: «Desde el inicio» y «Siguiente capítulo».",
+  "versionCode": 80,
+  "versionName": "1.45",
+  "notes": "Buscar en Pelis y Series dentro de una carpeta (p. ej. un idioma) busca solo en esa carpeta; desde fuera, en todo. En la tele, tras escribir la búsqueda, ▼ (o Buscar en el teclado) baja directamente a los resultados, también en TV en directo. Nuevo en el móvil: botón «Ver en la TV» en la ficha de una película para enviarla a CarpioTV de la tele (sigue donde la dejaste).",
   "history": [
+    {
+      "code": 80,
+      "name": "1.45",
+      "notes": "Buscar en Pelis y Series dentro de una carpeta (p. ej. un idioma) busca solo en esa carpeta; desde fuera, en todo. En la tele, tras escribir la búsqueda, ▼ (o Buscar en el teclado) baja directamente a los resultados, también en TV en directo. Nuevo en el móvil: botón «Ver en la TV» en la ficha de una película para enviarla a CarpioTV de la tele (sigue donde la dejaste)."
+    },
     {
       "code": 78,
       "name": "1.43",
