@@ -587,6 +587,19 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
     val wide = app.isTv || cfg.screenWidthDp > cfg.screenHeightDp
     val list = eps.withIndex().filter { it.value.season == season }
     var askDl by remember { mutableStateOf<PlayItem?>(null) }
+    // Enviar un capítulo a la tele: van también los siguientes, para que pase solo al próximo
+    var castIdx by remember { mutableStateOf<Int?>(null) }
+    val ctxS = androidx.compose.ui.platform.LocalContext.current
+    castIdx?.let { ci ->
+        val it0 = all[ci]
+        val pr0 = prog[it0.url]
+        val items = org.json.JSONArray().also { a -> all.forEach { p -> a.put(org.json.JSONObject().put("name", p.title).put("url", p.url).put("poster", p.poster ?: "").put("cover", p.cover ?: "")) } }
+        CastDialog(it0.title, it0.url, org.json.JSONObject().put("vod", true).put("poster", it0.poster ?: "").put("seriesKey", key)
+            .put("items", items).put("start", ci).put("pos", if (pr0 != null && !pr0.watched) pr0.positionMs else 0L), onDismiss = { castIdx = null }) {
+            castIdx = null
+            android.widget.Toast.makeText(ctxS, "Reproduciendo en la TV", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     askDl?.let { DownloadDialog(app, it) { askDl = null } }
 
     @Composable
@@ -645,6 +658,7 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
                         else -> {}
                     }
                 }
+                if (!app.isTv) IconButton({ castIdx = i }, Modifier.size(40.dp)) { Icon(Icons.Default.Cast, "Ver en la TV", Modifier.size(20.dp), tint = Color.Gray) }
                 if (!app.isTv) IconButton({ if (dls[e.url] == null) askDl = all[i] }, Modifier.size(40.dp)) {
                     Icon(if (dls[e.url] == null) Icons.Default.Download else Icons.Default.DownloadDone, "Descargar", Modifier.size(20.dp),
                         tint = if (dls[e.url] == null) Color.Gray else Accent)

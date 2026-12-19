@@ -24,7 +24,7 @@ fun ReceiverScreen(act: MainActivity, app: App, openLists: () -> Unit) {
     DisposableEffect(Unit) { onDispose { ctl.release() } }
     val cmd = incoming.value
     // Peli o episodio enviado desde el móvil: se abre en el reproductor de pelis (con avance, pistas, etc.)
-    var vod by remember { mutableStateOf<Pair<PlayItem, Long>?>(null) }
+    var vod by remember { mutableStateOf<Triple<List<PlayItem>, Int, Long>?>(null) }
     LaunchedEffect(cmd) {
         if (cmd == null) return@LaunchedEffect
         if (cmd == "stop") { ctl.stop(); vod = null }
@@ -33,7 +33,12 @@ fun ReceiverScreen(act: MainActivity, app: App, openLists: () -> Unit) {
             if (j.optBoolean("vod")) {
                 ctl.stop(); vod = null
                 kotlinx.coroutines.delay(50)
-                vod = PlayItem(j.optString("name"), j.getString("url"), j.optString("poster").ifBlank { null }, j.optString("seriesKey")) to j.optLong("pos")
+                val sk = j.optString("seriesKey")
+                val arr = j.optJSONArray("items")
+                vod = if (arr != null && arr.length() > 0) Triple((0 until arr.length()).map { k -> arr.getJSONObject(k).let { o ->
+                        PlayItem(o.optString("name"), o.getString("url"), o.optString("poster").ifBlank { null }, sk, cover = o.optString("cover").ifBlank { null }) } },
+                    j.optInt("start").coerceIn(0, arr.length() - 1), j.optLong("pos"))
+                else Triple(listOf(PlayItem(j.optString("name"), j.getString("url"), j.optString("poster").ifBlank { null }, sk)), 0, j.optLong("pos"))
             } else {
                 vod = null
                 ctl.play(Channel(0, 0, "", j.optString("name"), null, j.getString("url"), 0), emptyList())
@@ -41,7 +46,7 @@ fun ReceiverScreen(act: MainActivity, app: App, openLists: () -> Unit) {
         }
         incoming.value = null
     }
-    vod?.let { (it, pos) -> key(it.url) { VodPlayer(act, app, listOf(it), 0, pos) { vod = null } }; return }
+    vod?.let { (l, st, pos) -> key(l[st].url) { VodPlayer(act, app, l, st, pos) { vod = null } }; return }
     BackHandler(ctl.current != null) { ctl.stop() }
     if (ctl.current != null) { TvPlayer(ctl) { app.prefs.bufferSeconds = it; ctl.setBuffer(it) }; return }
     Column(

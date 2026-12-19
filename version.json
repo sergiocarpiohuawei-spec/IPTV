@@ -1,8 +1,13 @@
 {
-  "versionCode": 81,
-  "versionName": "1.46",
-  "notes": "Arreglado el error «unexpected end of stream» al enviar listas y favoritas a la TV (fallaba con nombres con tildes o ñ). Hay que actualizar también la app de la tele.",
+  "versionCode": 82,
+  "versionName": "1.47",
+  "notes": "«Ver en la TV» también en los capítulos de las series (icono junto a cada episodio en el móvil). En la tele sigue solo al siguiente capítulo y guarda lo visto.",
   "history": [
+    {
+      "code": 82,
+      "name": "1.47",
+      "notes": "«Ver en la TV» también en los capítulos de las series (icono junto a cada episodio en el móvil). En la tele sigue solo al siguiente capítulo y guarda lo visto."
+    },
     {
       "code": 81,
       "name": "1.46",
