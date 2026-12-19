@@ -171,8 +171,9 @@ fun SendListsDialog(lists: List<Playlist>, onClose: () -> Unit) {
     fun send(t: CastTarget.Carpio) {
         busy = true; msg = null
         scope.launch {
-            msg = runCatching { sendLists(t, lists) }
-                .fold({ "Enviadas ${lists.size} listas a ${t.name}" }, { "Error: ${it.message}" })
+            val db = (ctx.applicationContext as com.carpio.tv.App).db
+            msg = runCatching { sendLists(t, lists, db) }
+                .fold({ f -> "Enviadas ${lists.size} listas" + (if (f > 0) " y $f favoritas" else "") + " a ${t.name}" }, { "Error: ${it.message}" })
             busy = false
         }
     }
@@ -181,7 +182,7 @@ fun SendListsDialog(lists: List<Playlist>, onClose: () -> Unit) {
         title = { Text("Enviar listas a la TV") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Abre CarpioTV en la tele (misma wifi). Se copian las ${lists.size} listas con sus contraseñas.",
+                Text("Abre CarpioTV en la tele (misma wifi). Se copian las ${lists.size} listas con sus contraseñas y tus pelis y series favoritas.",
                     style = MaterialTheme.typography.bodySmall)
                 if (busy) CircularProgressIndicator(Modifier.size(24.dp))
                 else {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.ui.input.key.*
 import androidx.compose.foundation.layout.*
@@ -111,7 +112,12 @@ data class PlayItem(val title: String, val url: String, val poster: String?, val
 /** Pseudo-carpeta de lo añadido en los últimos 30 días. */
 private const val RECENT = "\u0000recent"
 private const val RECENT_NAME = "Añadidas recientemente"
-private const val SEP = "\u0001"   // RECENT + SEP + carpeta = novedades de esa carpeta
+private const val SEP = "\u0001"
+/** Pseudo-carpeta de favoritas. */
+private const val FAV = "\u0000fav"
+
+private fun Fav.toVod() = Vod(id = -(url.hashCode().toLong() and 0x7fffffffL) - 1, playlistId = playlistId, kind = kind, category = category,
+    name = name, poster = poster, url = url, year = year, series = series, idx = 0)   // RECENT + SEP + carpeta = novedades de esa carpeta
 
 @kotlin.OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -165,12 +171,23 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val recentCats by remember(dbKind) { if (dbKind == "episode") dao.m3uSeriesRecentCats(id, since) else dao.recentCats(id, dbKind, since) }.collectAsState(emptyList())
     var focusedPoster by remember { mutableStateOf<Long?>(null) }
+    val favKind = if (kind == "movie") "movie" else "series"
+    val favs by remember(favKind) { app.db.favs().all(id, favKind) }.collectAsState(emptyList())
+    val favUrls = remember(favs) { favs.map { it.url }.toSet() }
+    var favAsk by remember { mutableStateOf<Vod?>(null) }
+    fun toggleFav(v: Vod) = scope.launch {
+        if (v.url in favUrls) app.db.favs().remove(id, v.url)
+        else app.db.favs().put(Fav(id, favKind, v.name, v.poster, v.url, v.series, v.year, v.category, System.currentTimeMillis()))
+    }
+    val searchFocus = remember { FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val dls by app.db.downloads().all().collectAsState(emptyList())
     val dlMap = remember(dls) { dls.associateBy { it.url } }
     val itemsRaw by remember(dbKind, category, query) {
         when {
             query.isNotBlank() -> if (dbKind == "episode") dao.m3uSeriesSearch(id, query) else dao.search(id, dbKind, query)
             category == null -> kotlinx.coroutines.flow.flowOf(emptyList())
+            category == FAV -> app.db.favs().all(id, favKind).let { f -> kotlinx.coroutines.flow.flow { f.collect { l -> emit(l.map { it.toVod() }) } } }
             category!!.startsWith(RECENT + SEP) -> category!!.substringAfter(SEP).let { c ->
                 if (dbKind == "episode") dao.m3uSeriesRecentIn(id, c, since) else dao.recentIn(id, dbKind, c, since) }
             dbKind == "episode" -> dao.m3uSeriesIn(id, category!!)
@@ -178,7 +195,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
         }
     }.collectAsState(emptyList())
     // De más moderna a más antigua por el año (del nombre "(2019)" o del dato de la lista); sin año, al final en el orden de la lista
-    val items = remember(itemsRaw) { if (category?.startsWith(RECENT) == true && query.isBlank()) itemsRaw else itemsRaw.sortedByDescending { yearOf(it) ?: Int.MIN_VALUE } }
+    val items = remember(itemsRaw) { if ((category?.startsWith(RECENT) == true || category == FAV) && query.isBlank()) itemsRaw else itemsRaw.sortedByDescending { yearOf(it) ?: Int.MIN_VALUE } }
     val cont = remember(progress, kind) {
         progress.filter { !it.watched && it.positionMs > 0 && (if (kind == "movie") it.seriesKey.isEmpty() else it.seriesKey.isNotEmpty()) }
             .sortedByDescending { it.updated }
@@ -198,16 +215,38 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
         }
         return
     }
-    series?.let { s -> playlist?.let { p -> SeriesScreen(app, p, s, prog, dlMap, seriesCache, seasonSel, epState, lastEp, onPlay = { l, i, pos -> lastEp = l[i].url; resumeAt = pos; playing = l to i }) { series = null }; return } }
-    detail?.let { v -> playlist?.let { p -> MovieDetail(app, p, v, prog[v.url], dlMap[v.url], onPlay = { pos -> resumeAt = pos; playing = listOf(PlayItem(v.name, v.url, v.poster)) to 0 }) { detail = null }; return } }
+    series?.let { s -> playlist?.let { p -> SeriesScreen(app, p, s, prog, dlMap, s.url in favUrls, { toggleFav(s) }, seriesCache, seasonSel, epState, lastEp, onPlay = { l, i, pos -> lastEp = l[i].url; resumeAt = pos; playing = l to i }) { series = null }; return } }
+    detail?.let { v -> playlist?.let { p -> MovieDetail(app, p, v, prog[v.url], dlMap[v.url], v.url in favUrls, { toggleFav(v) }, onPlay = { pos -> resumeAt = pos; playing = listOf(PlayItem(v.name, v.url, v.poster)) to 0 }) { detail = null }; return } }
 
     BackHandler {
         when {
+            // Tele: si has bajado por el catálogo, Atrás sube arriba del todo y deja el foco en la lupa
+            app.isTv && !searching && (category != null) && (gridState.firstVisibleItemIndex > 0) -> scope.launch {
+                gridState.scrollToItem(0); delay(100); runCatching { searchFocus.requestFocus() }
+            }
             searching -> { searching = false; query = "" }
             category?.startsWith(RECENT + SEP) == true -> category = RECENT
             category != null -> category = null
             else -> back()
         }
+    }
+    favAsk?.let { v ->
+        val isFav = v.url in favUrls
+        val okF = remember { FocusRequester() }
+        // Mando: el OK que abrió el diálogo sigue pulsado; se ignora hasta soltarlo
+        var armed by remember(v) { mutableStateOf(false) }
+        LaunchedEffect(v) { delay(150); runCatching { okF.requestFocus() }; delay(1200); armed = true }
+        val guard = Modifier.onPreviewKeyEvent { e ->
+            val k = e.nativeKeyEvent.keyCode
+            if (k != android.view.KeyEvent.KEYCODE_DPAD_CENTER && k != android.view.KeyEvent.KEYCODE_ENTER) false
+            else if (armed) false
+            else { if (e.nativeKeyEvent.action == android.view.KeyEvent.ACTION_UP) armed = true; true }
+        }
+        AlertDialog(onDismissRequest = { favAsk = null },
+            title = { Text(v.name, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+            text = { Text(if (isFav) "¿Quitar de favoritas?" else "¿Añadir a favoritas? Aparecerá en la estrella ★ de arriba.") },
+            confirmButton = { TextButton({ toggleFav(v); favAsk = null }, guard.focusRequester(okF).tvFocus()) { Text(if (isFav) "Quitar" else "★ Añadir") } },
+            dismissButton = { TextButton({ favAsk = null }, guard.tvFocus()) { Text("Cancelar") } })
     }
     // Cabecera flotante y translúcida: el contenido pasa por debajo; al bajar se oscurece
     var headerH by remember { mutableIntStateOf(0) }
@@ -279,11 +318,16 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 horizontalArrangement = Arrangement.spacedBy(if (app.isTv) 16.dp else 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
+                if (category == FAV && items.isEmpty() && query.isBlank()) item(span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) }) {
+                    Text(if (app.isTv) "Aún no hay favoritas. Mantén pulsado OK sobre una carátula para añadirla." else "Aún no hay favoritas. Mantén pulsada una carátula para añadirla.",
+                        Modifier.padding(16.dp), color = Color.Gray)
+                }
                 items(items, key = { it.id }) { v ->
                     PosterCard(v.name, v.poster, if (v.kind == "movie") prog[v.url] else null,
                         if (v.id == lastId) Modifier.focusRequester(itemFocus) else Modifier, small = app.isTv,
                         isNew = v.added >= since, quality = qualityOf(v.name), tv = app.isTv,
-                        dim = focusedPoster != null && focusedPoster != v.id, onFocus = { f -> if (f) focusedPoster = v.id else if (focusedPoster == v.id) focusedPoster = null }) {
+                        dim = focusedPoster != null && focusedPoster != v.id, onFocus = { f -> if (f) focusedPoster = v.id else if (focusedPoster == v.id) focusedPoster = null },
+                        fav = v.url in favUrls, onLong = { favAsk = v }) {
                         if (v.kind != "movie" && v.id != lastId) { lastEp = null; scope.launch { epState.scrollToItem(0) } }
                         lastId = v.id
                         if (v.kind == "movie") detail = v else series = v
@@ -304,14 +348,30 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 }
             },
             actions = {
-                IconButton({ searching = !searching; if (!searching) query = "" }, Modifier.tvFocus()) { Icon(Icons.Default.Search, "Buscar") }
+                IconButton({ searching = !searching; if (!searching) query = "" }, Modifier.focusRequester(searchFocus).tvFocus()) { Icon(Icons.Default.Search, "Buscar") }
+                // Favoritas: carpeta propia, como los canales fijos
+                IconButton({ searching = false; query = ""; category = if (category == FAV) null else FAV }, Modifier.tvFocus()) {
+                    BadgedBox(badge = { if (favs.isNotEmpty()) Badge { Text("${favs.size}") } }) {
+                        Icon(if (category == FAV) Icons.Default.Star else Icons.Default.StarBorder, "Favoritas", tint = if (category == FAV) Color(0xFFFFC107) else LocalContentColor.current)
+                    }
+                }
                 if (xtream) IconButton({ refresh() }, Modifier.tvFocus()) { Icon(Icons.Default.Refresh, "Actualizar") }
             }
         )
-        Text(listOfNotNull(playlist?.name, title, category?.let { if (it.startsWith(RECENT)) RECENT_NAME else null }, category?.takeIf { it != RECENT }?.substringAfter(SEP)).joinToString("  ›  "), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
+        Text(listOfNotNull(playlist?.name, title, category?.let { if (it.startsWith(RECENT)) RECENT_NAME else if (it == FAV) "★ Favoritas" else null }, category?.takeIf { it != RECENT && it != FAV }?.substringAfter(SEP)).joinToString("  ›  "), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
             fontSize = 12.sp, color = Color(0xFFAAAAAA), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(8.dp),
+        if (searching) OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(8.dp).onPreviewKeyEvent { e ->
+                // Con el mando: ▼ baja a los resultados
+                if (e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN && e.type == KeyEventType.KeyDown) {
+                    focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down); true
+                } else false
+            },
             placeholder = { Text("Buscar en $title") }, singleLine = true,
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
+                focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+                scope.launch { delay(150); focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }
+            }),
             trailingIcon = { IconButton({ searching = false; query = "" }) { Icon(Icons.Default.Close, "Cerrar") } })
         if (loading) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
@@ -346,9 +406,10 @@ private fun ContinueCard(pr: Progress, tv: Boolean, onRemove: () -> Unit, onClic
 }
 
 @Composable
+@kotlin.OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: Modifier, sub: String = "", small: Boolean = false,
                        isNew: Boolean = false, quality: String? = null, tv: Boolean = false, dim: Boolean = false,
-                       onFocus: (Boolean) -> Unit = {}, onClick: () -> Unit) {
+                       onFocus: (Boolean) -> Unit = {}, fav: Boolean = false, onLong: (() -> Unit)? = null, onClick: () -> Unit) {
     // Tele: la elegida crece un 10 %, con sombra y borde blanco; las demás se oscurecen un poco
     var focused by remember { mutableStateOf(false) }
     val scale by androidx.compose.animation.core.animateFloatAsState(if (tv && focused) 1.1f else 1f, label = "z")
@@ -356,7 +417,9 @@ private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: 
     Column(modifier.zIndex(if (focused) 1f else 0f)
         .graphicsLayer { scaleX = scale; scaleY = scale; this.alpha = alpha }
         .onFocusChanged { focused = it.isFocused; onFocus(it.isFocused) }
-        .clip(RoundedCornerShape(6.dp)).clickable(onClick = onClick).padding(4.dp)) {
+        .let { if (onLong != null) it.tvLongPress(onLong) else it }
+        .clip(RoundedCornerShape(6.dp))
+        .combinedClickable(onLongClick = onLong, onClick = onClick).padding(4.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f)
             .shadow(if (tv && focused) 16.dp else 0.dp, RoundedCornerShape(6.dp))
             .clip(RoundedCornerShape(6.dp)).background(Color(0xFF22252D))
@@ -371,6 +434,7 @@ private fun PosterCard(title: String, poster: String?, pr: Progress?, modifier: 
                 if (pr?.watched == true) Badge("✓ VISTA", Color(0xFF2E7D32), Color.White, ls)
             }
             quality?.let { Box(Modifier.align(Alignment.TopEnd).padding(4.dp)) { Badge(it, Color.White, Color.Black, ls) } }
+            if (fav) Icon(Icons.Default.Star, "Favorita", Modifier.align(Alignment.BottomEnd).padding(4.dp).size(if (small) 16.dp else 20.dp), tint = Color(0xFFFFC107))
             if (pr != null && !pr.watched && pr.durationMs > 0) LinearProgressIndicator(
                 progress = { (pr.positionMs.toFloat() / pr.durationMs).coerceIn(0f, 1f) },
                 modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(4.dp), color = Accent, trackColor = Color(0x66000000))
@@ -402,7 +466,7 @@ private fun fmtTime(ms: Long): String {
 
 @Composable
 @kotlin.OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
-private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, dl: Download?, onPlay: (Long) -> Unit, close: () -> Unit) {
+private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, dl: Download?, fav: Boolean, onFav: () -> Unit, onPlay: (Long) -> Unit, close: () -> Unit) {
     BackHandler { close() }
     val scope = rememberCoroutineScope()
     var info by remember { mutableStateOf<Repo.VodInfo?>(null) }
@@ -430,6 +494,10 @@ private fun MovieDetail(app: App, p: Playlist, v: Vod, pr: Progress?, dl: Downlo
         OutlinedButton({
             scope.launch { app.db.progress().put(Progress(v.url, 0, pr?.durationMs ?: 0, !(pr?.watched ?: false), System.currentTimeMillis(), v.name, v.poster)) }
         }, bm.tvFocus(), colors = whiteBtn()) { Text(if (pr?.watched == true) "Marcar no vista" else "Marcar vista", maxLines = 1) }
+        OutlinedButton(onFav, bm.tvFocus(), colors = whiteBtn()) {
+            Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, null, tint = if (fav) Color(0xFFFFC107) else Color.White)
+            Text(if (fav) " Favorita" else " Añadir a favoritas", maxLines = 1)
+        }
         // Solo móvil: descargar para verla sin conexión
         if (!app.isTv) OutlinedButton({ if (dl == null) askDl = true }, bm, colors = whiteBtn()) {
             Icon(if (dl == null) Icons.Default.Download else Icons.Default.DownloadDone, null)
@@ -476,7 +544,7 @@ private fun episodeTitle(series: String, e: Repo.Episode): String {
 }
 
 @Composable
-private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progress>, dls: Map<String, Download>, cache: MutableMap<String, Repo.SeriesData>,
+private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progress>, dls: Map<String, Download>, fav: Boolean, onFav: () -> Unit, cache: MutableMap<String, Repo.SeriesData>,
                          seasonSel: MutableMap<String, Int>, epState: androidx.compose.foundation.lazy.LazyListState, lastEp: String?,
                          onPlay: (List<PlayItem>, Int, Long) -> Unit, close: () -> Unit) {
     BackHandler { close() }
@@ -584,7 +652,8 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
         // Tele / horizontal: carátula y temporadas a la izquierda; título, sinopsis y capítulos a la derecha
         Row(Modifier.fillMaxSize().statusBarsPadding().padding(16.dp)) {
             Column(Modifier.width(if (app.isTv) 200.dp else 170.dp).fillMaxHeight()) {
-                IconButton(close, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+                Row { IconButton(close, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+                IconButton(onFav, Modifier.tvFocus()) { Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, if (fav) "Quitar de favoritas" else "Añadir a favoritas", tint = if (fav) Color(0xFFFFC107) else Color.White) } }
                 Poster(Modifier.fillMaxWidth())
                 LazyColumn(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(seasons) { (n, c) -> SeasonItem(n, c, Modifier.fillMaxWidth()) }
@@ -599,7 +668,8 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
     } else {
         // Móvil vertical: cabecera (carátula + título), temporadas debajo y capítulos a todo el ancho
         Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 12.dp)) {
-            IconButton(close, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+            Row { IconButton(close, Modifier.tvFocus()) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Atrás") }
+                IconButton(onFav, Modifier.tvFocus()) { Icon(if (fav) Icons.Default.Star else Icons.Default.StarBorder, if (fav) "Quitar de favoritas" else "Añadir a favoritas", tint = if (fav) Color(0xFFFFC107) else Color.White) } }
             Row {
                 Poster(Modifier.width(100.dp))
                 Column(Modifier.padding(start = 12.dp).weight(1f)) { Info(5) }
@@ -756,7 +826,12 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
 
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(150); runCatching { focus.requestFocus() } }
-    fun act(i: Int) = when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); 3 -> { audio = true }; 4 -> { subs = true }; else -> { info = !info; touch++ } }
+    // Series: botones de arriba a la derecha (6 = desde el inicio, 7 = siguiente capítulo)
+    val isEp = list[index].seriesKey.isNotEmpty()
+    val hasNext = index + 1 < list.size
+    val topMax = if (hasNext) 7 else 6
+    fun act(i: Int) { when (i) { 0 -> seek(-10_000); 1 -> togglePause(); 2 -> seek(30_000); 3 -> { audio = true }; 4 -> { subs = true }
+        6 -> { player.seekTo(0); touch++ }; 7 -> if (hasNext) { sel = 1; goNext() }; else -> { info = !info; touch++ } } }
     LaunchedEffect(scrub) { scrub?.let { delay(900); player.seekTo(it); scrub = null } }
     if (audio || subs) TrackDialog(player, if (audio) androidx.media3.common.C.TRACK_TYPE_AUDIO else androidx.media3.common.C.TRACK_TYPE_TEXT) {
         audio = false; subs = false; touch++; scope.launch { delay(150); runCatching { focus.requestFocus() } } }
@@ -789,12 +864,13 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                                 val step = (10_000L * (1 + rep / 3)).coerceAtMost(300_000L)
                                 scrub = ((scrub ?: pos) + dir * step).coerceIn(0, maxOf(0, dur))
                             }
+                            sel >= 6 -> sel = (sel + dir).coerceIn(6, topMax)
                             else -> sel = (sel + dir).coerceIn(0, 5)
                         }
                         true
                     }
-                    android.view.KeyEvent.KEYCODE_DPAD_UP -> { if (!wasHidden) sel = -1; true }
-                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { if (sel == -1) sel = 1; true }
+                    android.view.KeyEvent.KEYCODE_DPAD_UP -> { if (!wasHidden) sel = if (sel == -1 && isEp) 6 else if (sel >= 6) sel else -1; true }
+                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> { if (sel >= 6) sel = -1 else if (sel == -1) sel = 1; true }
                     android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> {
                         if (!wasHidden) { if (sel == -1) scrub?.let { player.seekTo(it); scrub = null } else act(sel) }; true
                     }
@@ -840,8 +916,23 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
             }
         }
         if (controls && !pip) {
-            Text(list[index].title, Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x88000000)).padding(16.dp),
-                color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0x88000000)).padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(list[index].title, Modifier.weight(1f).padding(vertical = 8.dp), color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (isEp) {
+                    @Composable
+                    fun TopBtn(i: Int, ic: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
+                        val on = app.isTv && sel == i
+                        Button({ sel = i; act(i) }, Modifier.padding(start = 8.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = if (on) Accent else Color(0xCC1C1F27), contentColor = Color.White),
+                            border = if (on) androidx.compose.foundation.BorderStroke(2.dp, Color.White) else null) {
+                            Icon(ic, null, Modifier.size(20.dp)); Text(" $label", fontSize = 14.sp, maxLines = 1)
+                        }
+                    }
+                    TopBtn(6, Icons.Default.SkipPrevious, "Desde el inicio")
+                    if (hasNext) TopBtn(7, Icons.Default.SkipNext, "Siguiente capítulo")
+                }
+            }
             Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Color(0xAA000000)).padding(horizontal = 16.dp, vertical = 8.dp)) {
                 // Barra de avance (en el móvil se arrastra); la parte clara es lo ya cargado
                 var dragging by remember { mutableStateOf<Float?>(null) }
@@ -869,7 +960,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                             }
                         }
                 }
-                if (app.isTv) Text(if (sel == -1) "Barra: ◀ ▶ mover (mantén para ir más rápido) · OK o espera para saltar · ▼ botones" else "▲ barra de avance · ◀ ▶ elegir botón · OK pulsar", color = Color.Gray, fontSize = 12.sp)
+                if (app.isTv) Text(if (sel >= 6) "Arriba: ◀ ▶ elegir · OK pulsar · ▼ volver a la barra" else if (sel == -1) "Barra: ◀ ▶ mover (mantén para ir más rápido) · OK o espera para saltar · ▼ botones" + (if (isEp) " · ▲ inicio / siguiente capítulo" else "") else "▲ barra de avance · ◀ ▶ elegir botón · OK pulsar", color = Color.Gray, fontSize = 12.sp)
             }
         }
     }

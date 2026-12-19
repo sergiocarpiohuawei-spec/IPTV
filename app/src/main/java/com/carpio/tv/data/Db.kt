@@ -60,6 +60,29 @@ data class Vod(
     @androidx.room.ColumnInfo(defaultValue = "0") val added: Long = 0   // segundos; 0 = desconocido
 )
 
+/** Peli o serie favorita (como los canales fijos, pero del catálogo). */
+@Entity(primaryKeys = ["playlistId", "url"])
+data class Fav(
+    val playlistId: Long,
+    val kind: String,        // "movie" o "series"
+    val name: String,
+    val poster: String?,
+    val url: String,         // peli: enlace; serie Xtream: series_id; serie M3U: nombre
+    val series: String = "",
+    val year: String = "",
+    val category: String = "",
+    val added: Long = 0
+)
+
+@Dao
+interface FavDao {
+    @Query("SELECT * FROM Fav WHERE playlistId=:pid AND kind=:kind ORDER BY added DESC") fun all(pid: Long, kind: String): Flow<List<Fav>>
+    @Query("SELECT * FROM Fav WHERE playlistId=:pid") suspend fun allOnce(pid: Long): List<Fav>
+    @Upsert suspend fun put(f: Fav)
+    @Query("DELETE FROM Fav WHERE playlistId=:pid AND url=:url") suspend fun remove(pid: Long, url: String)
+    @Query("DELETE FROM Fav WHERE playlistId=:pid") suspend fun clear(pid: Long)
+}
+
 /** Película o episodio descargado al móvil para verlo sin conexión. */
 @Entity
 data class Download(
@@ -182,7 +205,7 @@ interface PinnedDao {
     @Query("DELETE FROM Pinned WHERE playlistId=:pid") suspend fun clear(pid: Long)
 }
 
-@Database(entities = [Playlist::class, Channel::class, Pinned::class, Vod::class, Progress::class, Download::class], version = 4, exportSchema = false)
+@Database(entities = [Playlist::class, Channel::class, Pinned::class, Vod::class, Progress::class, Download::class, Fav::class], version = 5, exportSchema = false)
 abstract class AppDb : RoomDatabase() {
     abstract fun playlists(): PlaylistDao
     abstract fun channels(): ChannelDao
@@ -190,10 +213,11 @@ abstract class AppDb : RoomDatabase() {
     abstract fun vod(): VodDao
     abstract fun progress(): ProgressDao
     abstract fun downloads(): DownloadDao
+    abstract fun favs(): FavDao
     companion object {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(c, AppDb::class.java, "carpiotv.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build().also { inst = it }
+            inst ?: Room.databaseBuilder(c, AppDb::class.java, "carpiotv.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { inst = it }
         }
     }
 }
@@ -227,5 +251,14 @@ val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
         db.execSQL("CREATE TABLE IF NOT EXISTS `Download` (`url` TEXT NOT NULL, `title` TEXT NOT NULL, `poster` TEXT, " +
             "`seriesKey` TEXT NOT NULL, `dmId` INTEGER NOT NULL, `path` TEXT NOT NULL, `size` INTEGER NOT NULL, " +
             "`created` INTEGER NOT NULL, PRIMARY KEY(`url`))")
+    }
+}
+
+/** v4 -> v5: favoritas del catálogo. */
+val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+    override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+        db.execSQL("CREATE TABLE IF NOT EXISTS `Fav` (`playlistId` INTEGER NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, " +
+            "`poster` TEXT, `url` TEXT NOT NULL, `series` TEXT NOT NULL, `year` TEXT NOT NULL, `category` TEXT NOT NULL, " +
+            "`added` INTEGER NOT NULL, PRIMARY KEY(`playlistId`, `url`))")
     }
 }

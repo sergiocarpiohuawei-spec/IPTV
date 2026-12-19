@@ -45,8 +45,8 @@ fun AppRoot(act: MainActivity) {
                     "play" -> { incoming.value = body; screen = Screen.Receiver }
                     "stop" -> incoming.value = "stop"
                     "lists" -> scope.launch {
-                        val n = runCatching { com.carpio.tv.data.importLists(app.db, body) }.getOrDefault(0)
-                        android.widget.Toast.makeText(ctx, "Recibidas $n listas nuevas", android.widget.Toast.LENGTH_LONG).show()
+                        val (n, f) = runCatching { com.carpio.tv.data.importLists(app.db, body) }.getOrDefault(0 to 0)
+                        android.widget.Toast.makeText(ctx, "Recibidas $n listas nuevas" + (if (f > 0) " y $f favoritas" else ""), android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
             }

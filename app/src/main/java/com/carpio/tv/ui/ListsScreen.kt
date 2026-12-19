@@ -144,7 +144,7 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
                     scope.launch {
                         // Borrar también su catálogo de pelis/series y sus fijos (si no, quedan ocupando espacio)
                         app.db.channels().clear(p.id); app.db.vod().clear(p.id, listOf("movie", "series", "episode"))
-                        app.db.pinned().clear(p.id); app.db.playlists().delete(p.id)
+                        app.db.pinned().clear(p.id); app.db.favs().clear(p.id); app.db.playlists().delete(p.id)
                     }
                     toDelete = null
                 }) { Text("Borrar") }

@@ -230,22 +230,30 @@ private fun soap(ctrl: String, action: String, args: String, check: Boolean = fa
 }
 
 /** Envía todas las listas (con sus credenciales) a un CarpioTV receptor de la misma wifi. */
-suspend fun sendLists(t: CastTarget.Carpio, lists: List<Playlist>) = withContext(Dispatchers.IO) {
+suspend fun sendLists(t: CastTarget.Carpio, lists: List<Playlist>, db: AppDb? = null): Int = withContext(Dispatchers.IO) {
     val arr = org.json.JSONArray()
+    var nFav = 0
     lists.forEach { p ->
+        // Con cada lista van sus pelis y series favoritas
+        val favs = org.json.JSONArray()
+        db?.favs()?.allOnce(p.id)?.forEach { f ->
+            favs.put(JSONObject().put("kind", f.kind).put("name", f.name).put("poster", f.poster ?: "").put("url", f.url)
+                .put("series", f.series).put("year", f.year).put("category", f.category).put("added", f.added)); nFav++
+        }
         arr.put(JSONObject().put("name", p.name).put("type", p.type).put("url", p.url).put("server", p.server)
-            .put("username", p.username).put("password", p.password).put("streamFormat", p.streamFormat))
+            .put("username", p.username).put("password", p.password).put("streamFormat", p.streamFormat).put("favs", favs))
     }
     castHttp.newCall(Request.Builder().url("http://${t.host}:${t.port}/lists")
         .post(arr.toString().toRequestBody("application/json".toMediaType())).build())
         .execute().use { if (!it.isSuccessful) error("HTTP ${it.code}") }
+    nFav
 }
 
-/** Guarda las listas recibidas, sin duplicar las que ya existen. Devuelve cuántas son nuevas. */
-suspend fun importLists(db: AppDb, json: String): Int {
+/** Guarda las listas recibidas (y sus favoritas), sin duplicar. Devuelve (listas nuevas, favoritas recibidas). */
+suspend fun importLists(db: AppDb, json: String): Pair<Int, Int> {
     val arr = org.json.JSONArray(json)
     val existing = db.playlists().allOnce()
-    var n = 0
+    var n = 0; var nf = 0
     for (i in 0 until arr.length()) {
         val j = arr.getJSONObject(i)
         val p = Playlist(
@@ -253,9 +261,16 @@ suspend fun importLists(db: AppDb, json: String): Int {
             server = j.optString("server"), username = j.optString("username"),
             password = j.optString("password"), streamFormat = j.optString("streamFormat", "ts")
         )
-        if (existing.none { it.type == p.type && it.url == p.url && it.server == p.server && it.username == p.username }) {
-            db.playlists().insert(p); n++
+        val same = existing.firstOrNull { it.type == p.type && it.url == p.url && it.server == p.server && it.username == p.username }
+        val pid = same?.id ?: db.playlists().insert(p).also { n++ }
+        j.optJSONArray("favs")?.let { fa ->
+            for (k in 0 until fa.length()) {
+                val f = fa.getJSONObject(k)
+                db.favs().put(Fav(pid, f.getString("kind"), f.getString("name"), f.optString("poster").ifBlank { null }, f.getString("url"),
+                    f.optString("series"), f.optString("year"), f.optString("category"), f.optLong("added", System.currentTimeMillis())))
+                nf++
+            }
         }
     }
-    return n
+    return n to nf
 }
