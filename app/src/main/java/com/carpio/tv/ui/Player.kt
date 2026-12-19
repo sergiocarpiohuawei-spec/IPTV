@@ -27,7 +27,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     private val effectiveBuffer get() = if (preview) PREVIEW_BUFFER else bufferSeconds
     var current by mutableStateOf<Channel?>(null); private set
     var status by mutableStateOf<String?>(null); private set
-    private var noVideo: String? = null
+    var noVideo: String? = null; private set
     private var unsupportedVideo: String? = null
     var muted by mutableStateOf(false); private set
     val radio = RadioAudio(ctx)

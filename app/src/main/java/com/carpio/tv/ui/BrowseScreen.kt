@@ -437,10 +437,17 @@ fun PlayerBox(
             .background(Color(0xCC1C1F27), RoundedCornerShape(8.dp)).padding(12.dp)) }
         if (full && tech) TechInfoBox(ctl, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 72.dp))
         ctl.status?.let {
-            Text(
-                it, color = Color.White,
-                modifier = Modifier.align(Alignment.Center).background(Color(0xAA000000), RoundedCornerShape(8.dp)).padding(12.dp)
-            )
+            Column(Modifier.align(Alignment.Center).background(Color(0xAA000000), RoundedCornerShape(8.dp)).padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(it, color = Color.White)
+                // Vídeo no compatible (p. ej. MPEG-2): ofrecer abrirlo en VLC
+                val cur = ctl.current
+                val c = androidx.compose.ui.platform.LocalContext.current
+                if (ctl.noVideo != null && cur != null && !(c.applicationContext as com.carpio.tv.App).isTv) {
+                    Button({ ctl.stop(); openInVlc(c, cur.url, cur.name) }, Modifier.padding(top = 8.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Accent)) { Text("Abrir en VLC") }
+                }
+            }
         }
     }
 }
@@ -505,6 +512,7 @@ fun PlayerOptionsDialog(
     val first = remember { androidx.compose.ui.focus.FocusRequester() }
     var v by remember { mutableIntStateOf(ctl.bufferSeconds) }
     fun set(x: Int) { v = x.coerceIn(1, 60) }
+    val ctxV = androidx.compose.ui.platform.LocalContext.current
     AlertDialog(
         onDismissRequest = close,
         icon = { Icon(Icons.Default.Settings, null) },
@@ -521,6 +529,7 @@ fun PlayerOptionsDialog(
                             add("Buffer" to "${v} s")
                             if (asp != null && aspectNames.isNotEmpty()) add("Imagen" to aspectNames.getOrElse(asp ?: 0) { "" })
                             add("Audio" to "Pistas del canal")
+                            if (!(ctxV.applicationContext as com.carpio.tv.App).isTv) add("Abrir en VLC" to "Para canales que salen en negro")
                             add("Radio" to if (ctl.radio.on) "${com.carpio.tv.data.Prefs.radioName(ctl.radio.url)} activa" else com.carpio.tv.data.Prefs.RADIOS.joinToString(" · ") { it.first })
                         }
                         items.forEachIndexed { i, (t, sub) ->
@@ -529,7 +538,9 @@ fun PlayerOptionsDialog(
                                 supportingContent = { Text(sub, color = Color.Gray) },
                                 trailingContent = { Text("›", color = Color.White, fontSize = 22.sp) },
                                 colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                                modifier = Modifier.let { if (i == 0) it.focusRequester(first) else it }.tvFocus().clickable { sec = t }
+                                modifier = Modifier.let { if (i == 0) it.focusRequester(first) else it }.tvFocus().clickable {
+                                    if (t == "Abrir en VLC") ctl.current?.let { c -> ctl.stop(); openInVlc(ctxV, c.url, c.name); close() } else sec = t
+                                }
                             )
                         }
                         LaunchedEffect(Unit) { kotlinx.coroutines.delay(100); runCatching { first.requestFocus() } }

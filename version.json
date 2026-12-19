@@ -1,8 +1,13 @@
 {
-  "versionCode": 83,
-  "versionName": "1.48",
-  "notes": "Si un canal tiene un vídeo que el aparato no puede decodificar (p. ej. MPEG-2 en el móvil), ahora se avisa en pantalla y en la información técnica en vez de quedarse en negro sin explicación.",
+  "versionCode": 84,
+  "versionName": "1.49",
+  "notes": "Botón «Abrir en VLC» en el móvil: aparece cuando un canal sale en negro porque el móvil no sabe mostrar su vídeo, y también en Opciones del canal. Necesita VLC instalado (gratis en Google Play).",
   "history": [
+    {
+      "code": 84,
+      "name": "1.49",
+      "notes": "Botón «Abrir en VLC» en el móvil: aparece cuando un canal sale en negro porque el móvil no sabe mostrar su vídeo, y también en Opciones del canal. Necesita VLC instalado (gratis en Google Play)."
+    },
     {
       "code": 83,
       "name": "1.48",

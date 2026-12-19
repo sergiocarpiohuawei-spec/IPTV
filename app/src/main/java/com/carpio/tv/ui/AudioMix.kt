@@ -49,3 +49,14 @@ private fun stereoMixer() = ChannelMixingAudioProcessor().apply {
         putChannelMixingMatrix(ChannelMixingMatrix(n, 2, rows.flatMap { listOf(it.first, it.second) }.toFloatArray()))
     }
 }
+
+/** Abre el enlace en VLC (o en otro reproductor instalado): para vídeos que el móvil no sabe decodificar, como MPEG-2. */
+fun openInVlc(ctx: Context, url: String, title: String) {
+    val uri = android.net.Uri.parse(url)
+    fun intent() = android.content.Intent(android.content.Intent.ACTION_VIEW).setDataAndType(uri, "video/*")
+        .putExtra("title", title).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    try { ctx.startActivity(intent().setPackage("org.videolan.vlc")); return } catch (_: Exception) {}
+    try { ctx.startActivity(android.content.Intent.createChooser(intent(), "Abrir con…").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); return } catch (_: Exception) {}
+    android.widget.Toast.makeText(ctx, "Instala VLC desde Google Play para ver este canal", android.widget.Toast.LENGTH_LONG).show()
+    runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse("market://details?id=org.videolan.vlc")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+}
