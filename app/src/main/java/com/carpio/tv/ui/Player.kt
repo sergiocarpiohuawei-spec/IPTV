@@ -27,6 +27,8 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     private val effectiveBuffer get() = if (preview) PREVIEW_BUFFER else bufferSeconds
     var current by mutableStateOf<Channel?>(null); private set
     var status by mutableStateOf<String?>(null); private set
+    private var noVideo: String? = null
+    private var unsupportedVideo: String? = null
     var muted by mutableStateOf(false); private set
     val radio = RadioAudio(ctx)
     val net = NetStats()
@@ -61,7 +63,17 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
                 p.addAnalyticsListener(net)
                 p.addListener(object : Player.Listener {
                     override fun onPlaybackStateChanged(state: Int) {
-                        if (state == Player.STATE_READY) { retries = 0; status = null }
+                        if (state == Player.STATE_READY) { retries = 0; status = noVideo }
+                    }
+                    // Vídeo que este aparato no sabe decodificar (p. ej. MPEG-2 en muchos móviles): se avisa en vez de quedar en negro
+                    override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                        val vg = tracks.groups.filter { it.type == androidx.media3.common.C.TRACK_TYPE_VIDEO }
+                        noVideo = if (vg.isNotEmpty() && vg.none { g -> (0 until g.length).any { g.isTrackSupported(it) } }) {
+                            val f = vg[0].getTrackFormat(0)
+                            unsupportedVideo = (f.sampleMimeType?.substringAfter('/')?.uppercase() ?: "?") + (if (f.width > 0) " ${f.width}×${f.height}" else "")
+                            "Este aparato no puede mostrar el vídeo de este canal ($unsupportedVideo). Se oye, pero la imagen sale en negro. En la tele (Fire TV) sí se ve."
+                        } else { unsupportedVideo = null; null }
+                        if (noVideo != null) status = noVideo
                     }
                     override fun onPlayerError(error: PlaybackException) {
                         // Canal fijo con duplicados: probar el siguiente con el mismo nombre
@@ -137,7 +149,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         list = siblings
         current = ch
         retries = 0
-        status = null
+        status = null; noVideo = null; unsupportedVideo = null
         handler.removeCallbacksAndMessages(null)
         paused = false
         player.setMediaItem(MediaItem.fromUri(ch.url))
@@ -168,7 +180,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
         handler.removeCallbacksAndMessages(null)
         player.stop()
         current = null
-        status = null
+        status = null; noVideo = null; unsupportedVideo = null
     }
 
     fun release() { radio.stop(); net.release(); handler.removeCallbacksAndMessages(null); player.release() }
@@ -211,7 +223,7 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
             sb.append("Vídeo: ${v.width}×${v.height} ${codec(v.sampleMimeType)}")
             if (v.frameRate > 0) sb.append(" ${"%.0f".format(v.frameRate)} fps")
             if (v.bitrate > 0) sb.append(" · ${v.bitrate / 1000} kbps")
-        } else sb.append("Vídeo: —")
+        } else sb.append(unsupportedVideo?.let { "Vídeo: $it — no compatible con este aparato" } ?: "Vídeo: —")
         sb.append("\n")
         if (a != null) {
             sb.append("Audio: ${codec(a.sampleMimeType)} ${a.channelCount} canales ${a.sampleRate / 1000.0} kHz")

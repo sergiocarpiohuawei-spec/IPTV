@@ -1,8 +1,13 @@
 {
-  "versionCode": 82,
-  "versionName": "1.47",
-  "notes": "«Ver en la TV» también en los capítulos de las series (icono junto a cada episodio en el móvil). En la tele sigue solo al siguiente capítulo y guarda lo visto.",
+  "versionCode": 83,
+  "versionName": "1.48",
+  "notes": "Si un canal tiene un vídeo que el aparato no puede decodificar (p. ej. MPEG-2 en el móvil), ahora se avisa en pantalla y en la información técnica en vez de quedarse en negro sin explicación.",
   "history": [
+    {
+      "code": 83,
+      "name": "1.48",
+      "notes": "Si un canal tiene un vídeo que el aparato no puede decodificar (p. ej. MPEG-2 en el móvil), ahora se avisa en pantalla y en la información técnica en vez de quedarse en negro sin explicación."
+    },
     {
       "code": 82,
       "name": "1.47",
