@@ -136,8 +136,8 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
                 Box(
                     Modifier.background(Color(0xCC1C1F27), RoundedCornerShape(40.dp))
                         .border(3.dp, if (sel == i) Accent else Color(0x55FFFFFF), RoundedCornerShape(40.dp))
-                        .padding(14.dp)
-                ) { Icon(ic, null, tint = Color.White, modifier = Modifier.size(44.dp)) }
+                        .padding(10.dp)
+                ) { Icon(ic, null, tint = Color.White, modifier = Modifier.size(33.dp)) }
             }
         }
         if (ctl.paused) PausedBadge(ctl, Modifier.align(Alignment.Center))

@@ -27,6 +27,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.border
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -303,11 +305,22 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             }
         }
         // Tele: miniatura a la derecha de la lista
+        // Se puede seleccionar con ▶ y OK la pone a pantalla completa (para volver a lo que se ve tras mirar otros canales)
         if (ctl.current != null && app.isTv) Column(Modifier.weight(0.8f).padding(12.dp)) {
-            PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false)
+            var pf by remember { mutableStateOf(false) }
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .onFocusChanged { pf = it.isFocused }
+                .border(if (pf) 4.dp else 0.dp, if (pf) Color.White else Color.Transparent, RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { tvFull = true }) {
+                PlayerBox(ctl, Modifier.fillMaxSize(), full = false)
+                if (pf) Text("⛶ OK = pantalla completa", Modifier.align(Alignment.BottomEnd).padding(10.dp)
+                    .background(Accent, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
+                    color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 14.sp)
+            }
             Text(ctl.current?.name ?: "", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
-            Text("Pulsa OK otra vez sobre el canal para verlo a pantalla completa", color = Color.Gray,
-                style = MaterialTheme.typography.bodySmall)
+            Text(if (pf) "◀ volver a la lista · OK pantalla completa" else "▶ para seleccionar la imagen · OK otra vez sobre el canal = pantalla completa",
+                color = Color.Gray, style = MaterialTheme.typography.bodySmall)
         }
         // Tele: columna de canales fijos a la derecha
         if (app.isTv && folder == null && query.isBlank()) Column(Modifier.width(280.dp).fillMaxHeight()) {
@@ -416,19 +429,19 @@ fun PlayerBox(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             val c = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC1C1F27), contentColor = Color.White)
-            FilledIconButton({ ctl.togglePause() }, Modifier.size(64.dp), colors = c) {
-                Icon(if (ctl.paused) Icons.Default.PlayArrow else Icons.Default.Pause, "Pausa", Modifier.size(36.dp))
+            FilledIconButton({ ctl.togglePause() }, Modifier.size(48.dp), colors = c) {
+                Icon(if (ctl.paused) Icons.Default.PlayArrow else Icons.Default.Pause, "Pausa", Modifier.size(27.dp))
             }
-            FilledIconButton({ opts = true }, Modifier.size(64.dp), colors = c) {
-                Icon(Icons.Default.Settings, "Opciones", Modifier.size(36.dp))
+            FilledIconButton({ opts = true }, Modifier.size(48.dp), colors = c) {
+                Icon(Icons.Default.Settings, "Opciones", Modifier.size(27.dp))
             }
         }
         if (full && ctl.paused) PausedBadge(ctl, Modifier.align(Alignment.Center))
         if (full && controls) {
             val c = IconButtonDefaults.filledIconButtonColors(containerColor = Color(0xCC1C1F27), contentColor = Color.White)
             // Izquierda: lista de canales
-            FilledIconButton({ panel = true; touch++ }, Modifier.align(Alignment.CenterStart).padding(start = 24.dp).size(56.dp), colors = c) {
-                Icon(Icons.Default.List, "Canales")
+            FilledIconButton({ panel = true; touch++ }, Modifier.align(Alignment.CenterStart).padding(start = 24.dp).size(42.dp), colors = c) {
+                Icon(Icons.Default.List, "Canales", Modifier.size(20.dp))
             }
         }
         if (full && panel) ChannelPanel(ctl, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(300.dp),

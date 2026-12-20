@@ -1,8 +1,13 @@
 {
-  "versionCode": 84,
-  "versionName": "1.49",
-  "notes": "Botón «Abrir en VLC» en el móvil: aparece cuando un canal sale en negro porque el móvil no sabe mostrar su vídeo, y también en Opciones del canal. Necesita VLC instalado (gratis en Google Play).",
+  "versionCode": 85,
+  "versionName": "1.50",
+  "notes": "En la tele, la miniatura del canal se puede seleccionar con ▶ y OK la pone a pantalla completa. Botones de reproducción un 25 % más pequeños. En series, «Desde el inicio» y «Siguiente capítulo» pasan a ser solo iconos (⏮ ⏭), con su nombre al seleccionarlos.",
   "history": [
+    {
+      "code": 85,
+      "name": "1.50",
+      "notes": "En la tele, la miniatura del canal se puede seleccionar con ▶ y OK la pone a pantalla completa. Botones de reproducción un 25 % más pequeños. En series, «Desde el inicio» y «Siguiente capítulo» pasan a ser solo iconos (⏮ ⏭), con su nombre al seleccionarlos."
+    },
     {
       "code": 84,
       "name": "1.49",

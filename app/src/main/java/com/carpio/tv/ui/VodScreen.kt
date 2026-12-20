@@ -949,13 +949,19 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                 verticalAlignment = Alignment.CenterVertically) {
                 Text(list[index].title, Modifier.weight(1f).padding(vertical = 8.dp), color = Color.White, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (isEp) {
+                    // Solo icono; con el mando, el elegido en rojo y su nombre debajo
                     @Composable
                     fun TopBtn(i: Int, ic: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
                         val on = app.isTv && sel == i
-                        Button({ sel = i; act(i) }, Modifier.padding(start = 8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = if (on) Accent else Color(0xCC1C1F27), contentColor = Color.White),
-                            border = if (on) androidx.compose.foundation.BorderStroke(2.dp, Color.White) else null) {
-                            Icon(ic, null, Modifier.size(20.dp)); Text(" $label", fontSize = 14.sp, maxLines = 1)
+                        Box(Modifier.padding(start = 8.dp)) {
+                            FilledIconButton({ sel = i; act(i) }, Modifier.size(39.dp)
+                                .border(if (on) 2.dp else 0.dp, if (on) Color.White else Color.Transparent, androidx.compose.foundation.shape.CircleShape),
+                                colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (on) Accent else Color(0xCC1C1F27), contentColor = Color.White)) {
+                                Icon(ic, label, Modifier.size(22.dp))
+                            }
+                            if (on) Text(label, Modifier.align(Alignment.TopEnd).offset(y = 46.dp).wrapContentSize(Alignment.TopEnd, unbounded = true)
+                                .background(Color(0xCC000000), RoundedCornerShape(5.dp)).padding(horizontal = 8.dp, vertical = 3.dp),
+                                color = Color.White, fontSize = 12.sp, maxLines = 1, softWrap = false)
                         }
                     }
                     TopBtn(6, Icons.Default.SkipPrevious, "Desde el inicio")
@@ -983,9 +989,9 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                     listOf(Icons.Default.Replay10, if (paused) Icons.Default.PlayArrow else Icons.Default.Pause, Icons.Default.Forward30, Icons.Default.Audiotrack, Icons.Default.ClosedCaption, Icons.Default.Info)
                         .forEachIndexed { i, ic ->
                             val on = app.isTv && sel == i
-                            FilledIconButton({ sel = i; act(i) }, Modifier.padding(start = 10.dp).size(52.dp),
+                            FilledIconButton({ sel = i; act(i) }, Modifier.padding(start = 8.dp).size(39.dp),
                                 colors = IconButtonDefaults.filledIconButtonColors(containerColor = if (on) Accent else Color(0xCC1C1F27), contentColor = Color.White)) {
-                                Icon(ic, null, Modifier.size(30.dp))
+                                Icon(ic, null, Modifier.size(22.dp))
                             }
                         }
                 }
