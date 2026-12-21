@@ -124,6 +124,9 @@ interface PlaylistDao {
     @Query("SELECT * FROM Playlist WHERE id=:id") suspend fun get(id: Long): Playlist?
     @Insert suspend fun insert(p: Playlist): Long
     @Update suspend fun update(p: Playlist)
+    // Solo la columna que cambia: así no se pisa una edición hecha mientras tanto
+    @Query("UPDATE Playlist SET lastUpdated=:t WHERE id=:id") suspend fun setUpdated(id: Long, t: Long)
+    @Query("UPDATE Playlist SET expDate=:e WHERE id=:id") suspend fun setExpiry(id: Long, e: Long)
     @Query("DELETE FROM Playlist WHERE id=:id") suspend fun delete(id: Long)
 }
 
@@ -139,9 +142,9 @@ interface ChannelDao {
     suspend fun byName(pid: Long, name: String, g: String): List<Channel>
     @Query("SELECT * FROM Channel WHERE playlistId=:pid AND groupName=:g ORDER BY idx")
     fun inFolder(pid: Long, g: String): Flow<List<Channel>>
-    @Query("SELECT * FROM Channel WHERE playlistId=:pid AND name LIKE '%' || :q || '%' ORDER BY idx LIMIT 500")
+    @Query("SELECT * FROM Channel WHERE playlistId=:pid AND name GLOB :q ORDER BY idx LIMIT 500")
     fun search(pid: Long, q: String): Flow<List<Channel>>
-    @Query("SELECT * FROM Channel WHERE playlistId=:pid AND groupName=:g AND name LIKE '%' || :q || '%' ORDER BY idx LIMIT 500")
+    @Query("SELECT * FROM Channel WHERE playlistId=:pid AND groupName=:g AND name GLOB :q ORDER BY idx LIMIT 500")
     fun searchIn(pid: Long, g: String, q: String): Flow<List<Channel>>
 }
 
@@ -149,26 +152,23 @@ interface ChannelDao {
 interface VodDao {
     @Insert suspend fun insertAll(list: List<Vod>)
     @Query("DELETE FROM Vod WHERE playlistId=:pid AND kind IN (:kinds)") suspend fun clear(pid: Long, kinds: List<String>)
+    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND url=:url LIMIT 1") suspend fun byUrl(pid: Long, kind: String, url: String): Vod?
     @Query("SELECT COUNT(*) FROM Vod WHERE playlistId=:pid AND kind=:kind") suspend fun count(pid: Long, kind: String): Int
     @Query("SELECT category AS groupName, COUNT(*) AS count FROM Vod WHERE playlistId=:pid AND kind=:kind GROUP BY category ORDER BY MIN(idx)")
     fun categories(pid: Long, kind: String): Flow<List<Folder>>
     @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND category=:c ORDER BY idx")
     fun inCategory(pid: Long, kind: String, c: String): Flow<List<Vod>>
-    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND name LIKE '%' || :q || '%' ORDER BY idx LIMIT 300")
+    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND name GLOB :q ORDER BY idx LIMIT 300")
     fun search(pid: Long, kind: String, q: String): Flow<List<Vod>>
     @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind='episode' AND series=:series ORDER BY season, episode, idx")
     suspend fun episodes(pid: Long, series: String): List<Vod>
     /** Series de listas M3U: una fila por serie (a partir de sus episodios). */
     @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND category=:c GROUP BY series ORDER BY MIN(idx)")
     fun m3uSeriesIn(pid: Long, c: String): Flow<List<Vod>>
-    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND series LIKE '%' || :q || '%' GROUP BY series ORDER BY MIN(idx) LIMIT 300")
+    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND series GLOB :q GROUP BY series ORDER BY MIN(idx) LIMIT 300")
     fun m3uSeriesSearch(pid: Long, q: String): Flow<List<Vod>>
-    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND added >= :since ORDER BY added DESC, idx LIMIT 300")
-    fun recent(pid: Long, kind: String, since: Long): Flow<List<Vod>>
     @Query("SELECT COUNT(*) FROM Vod WHERE playlistId=:pid AND kind=:kind AND added >= :since")
     fun recentCount(pid: Long, kind: String, since: Long): Flow<Int>
-    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND added >= :since GROUP BY series ORDER BY MAX(added) DESC LIMIT 300")
-    fun m3uSeriesRecent(pid: Long, since: Long): Flow<List<Vod>>
     @Query("SELECT COUNT(DISTINCT series) FROM Vod WHERE playlistId=:pid AND kind='episode' AND added >= :since")
     fun m3uSeriesRecentCount(pid: Long, since: Long): Flow<Int>
     @Query("SELECT category AS groupName, COUNT(*) AS count FROM Vod WHERE playlistId=:pid AND kind=:kind AND added >= :since GROUP BY category ORDER BY MIN(idx)")
@@ -179,9 +179,9 @@ interface VodDao {
     fun recentIn(pid: Long, kind: String, c: String, since: Long): Flow<List<Vod>>
     @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND category=:c AND added >= :since GROUP BY series ORDER BY MAX(added) DESC")
     fun m3uSeriesRecentIn(pid: Long, c: String, since: Long): Flow<List<Vod>>
-    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND category=:c AND name LIKE '%' || :q || '%' ORDER BY idx LIMIT 300")
+    @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND category=:c AND name GLOB :q ORDER BY idx LIMIT 300")
     fun searchIn(pid: Long, kind: String, c: String, q: String): Flow<List<Vod>>
-    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND category=:c AND series LIKE '%' || :q || '%' GROUP BY series ORDER BY MIN(idx) LIMIT 300")
+    @Query("SELECT MIN(id) AS id, playlistId, 'series' AS kind, category, series AS name, MIN(poster) AS poster, series AS url, '' AS rating, '' AS year, series, 0 AS season, 0 AS episode, MIN(idx) AS idx, MAX(added) AS added FROM Vod WHERE playlistId=:pid AND kind='episode' AND category=:c AND series GLOB :q GROUP BY series ORDER BY MIN(idx) LIMIT 300")
     fun m3uSeriesSearchIn(pid: Long, c: String, q: String): Flow<List<Vod>>
     @Query("SELECT url, added FROM Vod WHERE playlistId=:pid AND kind IN ('movie','episode')")
     suspend fun addedMap(pid: Long): List<UrlAdded>
@@ -195,9 +195,6 @@ interface ProgressDao {
     @Query("SELECT * FROM Progress WHERE url=:url") suspend fun get(url: String): Progress?
     @Upsert suspend fun put(p: Progress)
     @Query("DELETE FROM Progress WHERE url=:url") suspend fun remove(url: String)
-    /** "Continuar viendo": empezados y sin terminar, lo último primero. */
-    @Query("SELECT * FROM Progress WHERE watched = 0 AND positionMs > 0 ORDER BY updated DESC LIMIT 30")
-    fun inProgress(): Flow<List<Progress>>
 }
 
 @Dao

@@ -11,8 +11,8 @@ android {
         applicationId = "com.carpio.tv"
         minSdk = 28
         targetSdk = 35
-        versionCode = 85
-        versionName = "1.50"
+        versionCode = 86
+        versionName = "1.51"
     }
     signingConfigs {
         create("carpio") {
@@ -51,5 +51,6 @@ dependencies {
     implementation("androidx.room:room-ktx:$room")
     ksp("androidx.room:room-compiler:$room")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testImplementation("junit:junit:4.13.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
 }

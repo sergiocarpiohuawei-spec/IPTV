@@ -41,7 +41,12 @@ fun MultiScreen(act: MainActivity, app: App, channels: List<Channel>, close: () 
     var focused by remember { mutableIntStateOf(0) }
     var picking by remember { mutableStateOf<Int?>(null) }
     val firstFocus = remember { FocusRequester() }
-    DisposableEffect(Unit) { onDispose { ctls.forEach { it?.release() } } }
+    DisposableEffect(Unit) {
+        val prevStop = act.stopPlayback; val prevResume = act.resumePlayback
+        act.stopPlayback = { ctls.forEach { it?.suspendPlayback() } }
+        act.resumePlayback = { ctls.forEach { it?.resumePlayback() } }
+        onDispose { act.stopPlayback = prevStop; act.resumePlayback = prevResume; ctls.forEach { it?.release() } }
+    }
     LaunchedEffect(Unit) { firstFocus.requestFocus() }
     // Solo suena la pantalla seleccionada
     LaunchedEffect(focused, chosen.toList()) { ctls.forEachIndexed { i, c -> c?.setAudible(i == focused) } }
@@ -51,7 +56,7 @@ fun MultiScreen(act: MainActivity, app: App, channels: List<Channel>, close: () 
     }
 
     fun choose(i: Int, ch: Channel) {
-        val c = ctls[i] ?: PlayerController(act, app.prefs.bufferSeconds).also { ctls[i] = it }
+        val c = ctls[i] ?: PlayerController(act, app.prefs.bufferSeconds.coerceAtMost(10), screens = 4).also { ctls[i] = it }
         c.play(ch, emptyList())
         chosen[i] = ch
     }
@@ -78,7 +83,7 @@ fun MultiScreen(act: MainActivity, app: App, channels: List<Channel>, close: () 
                                 .onFocusChanged { isF = it.isFocused; if (it.isFocused) focused = i }
                                 .focusable()
                                 .onKeyEvent { e ->
-                                    if (e.type == KeyEventType.KeyDown &&
+                                    if (e.type == KeyEventType.KeyDown && e.nativeKeyEvent.repeatCount == 0 &&
                                         (e.key == Key.DirectionCenter || e.key == Key.Enter)) { picking = i; true } else false
                                 }
                                 .clickable { picking = i }

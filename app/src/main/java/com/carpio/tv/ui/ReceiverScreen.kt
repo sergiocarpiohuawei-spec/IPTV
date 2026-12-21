@@ -46,6 +46,15 @@ fun ReceiverScreen(act: MainActivity, app: App, openLists: () -> Unit) {
         }
         incoming.value = null
     }
+    // Al salir a la pantalla de inicio se corta y al volver sigue (con una peli lo gestiona su reproductor)
+    DisposableEffect(vod == null) {
+        val stop = { ctl.suspendPlayback() }; val resume = { ctl.resumePlayback() }
+        if (vod == null) { act.stopPlayback = stop; act.resumePlayback = resume }
+        onDispose {
+            if (act.stopPlayback === stop) act.stopPlayback = null
+            if (act.resumePlayback === resume) act.resumePlayback = null
+        }
+    }
     vod?.let { (l, st, pos) -> key(l[st].url) { VodPlayer(act, app, l, st, pos) { vod = null } }; return }
     BackHandler(ctl.current != null) { ctl.stop() }
     if (ctl.current != null) { TvPlayer(ctl) { app.prefs.bufferSeconds = it; ctl.setBuffer(it) }; return }

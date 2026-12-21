@@ -31,7 +31,7 @@ suspend fun downloadAndInstall(ctx: Context, progress: (Float) -> Unit) {
     val file = withContext(Dispatchers.IO) {
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
         val f = File(dir, "CarpioTV.apk")
-        http.newCall(Request.Builder().url("$BASE/apk/CarpioTV.apk").build()).execute().use { r ->
+        http.newCall(Request.Builder().url("$BASE/apk/CarpioTV.apk?t=${System.currentTimeMillis()}").build()).execute().use { r ->
             if (!r.isSuccessful) error("HTTP ${r.code}")
             val body = r.body!!
             val total = body.contentLength().toFloat()

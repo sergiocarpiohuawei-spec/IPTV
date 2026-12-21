@@ -91,8 +91,8 @@ fun SettingsScreen(app: App, back: () -> Unit) {
             var asp by remember { mutableIntStateOf(app.prefs.aspectMode) }
             listOf("Ajustar", "Rellenar", "Zoom").forEachIndexed { i, label ->
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                    modifier = Modifier.fillMaxWidth().clickable { asp = i; app.prefs.aspectMode = i }) {
-                    RadioButton(asp == i, { asp = i; app.prefs.aspectMode = i })
+                    modifier = Modifier.fillMaxWidth().tvFocus().clickable { asp = i; app.prefs.aspectMode = i }) {
+                    RadioButton(asp == i, null, Modifier.padding(8.dp))
                     Text(label)
                 }
             }

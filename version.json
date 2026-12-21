@@ -1,8 +1,13 @@
 {
-  "versionCode": 85,
-  "versionName": "1.50",
-  "notes": "En la tele, la miniatura del canal se puede seleccionar con ▶ y OK la pone a pantalla completa. Botones de reproducción un 25 % más pequeños. En series, «Desde el inicio» y «Siguiente capítulo» pasan a ser solo iconos (⏮ ⏭), con su nombre al seleccionarlos.",
+  "versionCode": 86,
+  "versionName": "1.51",
+  "notes": "Revisión general. Cortes: los canales, las pelis y la radio se reconectan solos (las pelis, en el mismo minuto). Si el servidor falla o manda la lista vacía, se conserva la que tenías. Al volver a entrar en una sección antes de 15 minutos no se descarga otra vez (botón Actualizar para forzarlo), y al actualizar no se pierde el sitio. Buscar sin tildes y con palabras sueltas (casa papel). Continuar viendo una serie ya pasa al siguiente capítulo. Mantener OK ya no salta varios capítulos. Tele: al salir a Inicio se corta el canal y al volver sigue. La radio se apaga al cerrar el canal y silenciar no la descuadra. Pausa automática con llamadas o al quitar los auriculares. Menos memoria en la tele y carpetas grandes más ágiles.",
   "history": [
+    {
+      "code": 86,
+      "name": "1.51",
+      "notes": "Revisión general. Cortes: los canales, las pelis y la radio se reconectan solos (las pelis, en el mismo minuto). Si el servidor falla o manda la lista vacía, se conserva la que tenías. Al volver a entrar en una sección antes de 15 minutos no se descarga otra vez (botón Actualizar para forzarlo), y al actualizar no se pierde el sitio. Buscar sin tildes y con palabras sueltas (casa papel). Continuar viendo una serie ya pasa al siguiente capítulo. Mantener OK ya no salta varios capítulos. Tele: al salir a Inicio se corta el canal y al volver sigue. La radio se apaga al cerrar el canal y silenciar no la descuadra. Pausa automática con llamadas o al quitar los auriculares. Menos memoria en la tele y carpetas grandes más ágiles."
+    },
     {
       "code": 85,
       "name": "1.50",

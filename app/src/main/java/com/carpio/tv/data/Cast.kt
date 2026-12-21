@@ -23,6 +23,7 @@ import java.util.concurrent.TimeUnit
 
 const val RECEIVER_PORT = 8765
 private const val NSD_TYPE = "_carpiotv._tcp."
+private const val MAX_BODY = 32 * 1024 * 1024
 
 /** Destino al que enviar: un CarpioTV receptor (Fire TV) o un reproductor DLNA (TV LG, Kodi…). */
 sealed class CastTarget(val name: String, val key: String) {
@@ -64,6 +65,7 @@ class ReceiverServer(private val ctx: Context, private val onCommand: (String, S
                         val l = line() ?: break
                         if (l.isEmpty()) break
                         if (l.startsWith("Content-Length:", true)) len = l.substringAfter(':').trim().toInt()
+                        if (len !in 0..MAX_BODY) error("petición demasiado grande")
                     }
                     val bytes = ByteArray(len).also { var r = 0; while (r < len) { val n = inp.read(it, r, len - r); if (n < 0) break; r += n } }
                     val body = String(bytes, Charsets.UTF_8)
@@ -116,10 +118,12 @@ class CastDiscovery(private val ctx: Context, private val onFound: (CastTarget) 
     fun start() {
         running = true
         disc = object : NsdManager.DiscoveryListener {
-            override fun onServiceFound(s: NsdServiceInfo) {
+            override fun onServiceFound(s: NsdServiceInfo) = resolve(s, 0)
+            private fun resolve(s: NsdServiceInfo, n: Int) {
                 runCatching {
                     nsd.resolveService(s, object : NsdManager.ResolveListener {
-                        override fun onResolveFailed(i: NsdServiceInfo, e: Int) {}
+                        // Android resuelve de una en una: con varias teles a la vez hay que repetir
+                        override fun onResolveFailed(i: NsdServiceInfo, e: Int) { if (running && n < 5) main.postDelayed({ resolve(s, n + 1) }, 600) }
                         override fun onServiceResolved(i: NsdServiceInfo) {
                             val h = i.host?.hostAddress ?: return
                             main.post { onFound(CastTarget.Carpio(i.serviceName, h, i.port)) }

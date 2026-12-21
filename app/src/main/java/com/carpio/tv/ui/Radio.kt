@@ -21,6 +21,8 @@ class RadioAudio(private val ctx: Context) {
     var on by mutableStateOf(false); private set
     var delayMs by mutableIntStateOf(0); private set
     var url = ""
+    /** Desfase pedido (el aplicado puede tardar un momento o quedar limitado por la emisora). */
+    var wanted = 0; private set
     private val h = Handler(Looper.getMainLooper())
     private var p: ExoPlayer? = null
 
@@ -31,17 +33,24 @@ class RadioAudio(private val ctx: Context) {
     fun start(delay: Int) {
         stop()
         val pl = create().also { p = it }
+        pl.volume = if (muted) 0f else 1f
+        // Si la emisora se corta, se vuelve a conectar sola con el mismo desfase
+        pl.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) = again()
+            override fun onPlaybackStateChanged(state: Int) { if (state == androidx.media3.common.Player.STATE_ENDED) again() }
+            private fun again() { val d = wanted; h.removeCallbacksAndMessages(null); h.postDelayed({ if (p === pl) start(d) }, 3_000) }
+        })
         pl.setMediaItem(MediaItem.Builder().setUri(url).setLiveConfiguration(
             // Sin ajuste automático de velocidad: si no, ExoPlayer deshace el retraso.
             MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()).build())
         pl.prepare(); pl.playWhenReady = true
-        on = true; delayMs = 0
+        on = true; delayMs = 0; wanted = delay
         // espera a que cargue la ventana antes de desplazarse
         h.postDelayed({ shift(delay) }, 1_500)
     }
 
     /** Fija el desfase en ms (positivo = radio más tarde, negativo = más pronto). */
-    fun setDelay(ms: Int) { shift(ms - delayMs) }
+    fun setDelay(ms: Int) { wanted = ms; shift(ms - delayMs) }
 
     private fun shift(d: Int) {
         val pl = p ?: return
@@ -58,6 +67,10 @@ class RadioAudio(private val ctx: Context) {
             delayMs += d
         }
     }
+
+    private var muted = false
+    /** Silencia sin pausar: así no se pierde la sincronía con la imagen. */
+    fun setMuted(m: Boolean) { muted = m; p?.volume = if (m) 0f else 1f }
 
     fun setPaused(paused: Boolean) { if (paused) { h.removeCallbacksAndMessages(null); p?.playWhenReady = false } else p?.playWhenReady = true }
 

@@ -90,7 +90,7 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
                     AKey.KEYCODE_DPAD_DOWN, AKey.KEYCODE_CHANNEL_DOWN -> { ctl.zap(1); true }
                     AKey.KEYCODE_DPAD_LEFT -> { if (!wasHidden) sel = (sel - 1).coerceAtLeast(0); true }
                     AKey.KEYCODE_DPAD_RIGHT -> { if (!wasHidden) sel = (sel + 1).coerceAtMost(2); true }
-                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> { if (!wasHidden) act(sel); true }
+                    AKey.KEYCODE_DPAD_CENTER, AKey.KEYCODE_ENTER -> { if (!wasHidden && e.nativeKeyEvent.repeatCount == 0) act(sel); true }
                     AKey.KEYCODE_MEDIA_PLAY_PAUSE, AKey.KEYCODE_MEDIA_PAUSE, AKey.KEYCODE_MEDIA_PLAY -> { ctl.togglePause(); true }
                     AKey.KEYCODE_MENU -> { opts = true; true }
                     else -> false

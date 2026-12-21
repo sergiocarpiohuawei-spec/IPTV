@@ -7,7 +7,7 @@ import com.carpio.tv.data.Repo
 
 class App : Application() {
     val db by lazy { AppDb.get(this) }
-    val repo by lazy { Repo(db) }
+    val repo by lazy { Repo(db, cacheDir) }
     val prefs by lazy { Prefs(this) }
     /** true en Fire TV / Android TV */
     val isTv by lazy {

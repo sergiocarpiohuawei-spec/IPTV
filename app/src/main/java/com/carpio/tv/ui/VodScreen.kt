@@ -54,6 +54,8 @@ import com.carpio.tv.App
 import com.carpio.tv.MainActivity
 import com.carpio.tv.data.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Pantalla tras elegir la lista: TV, Pelis o Series. */
@@ -148,19 +150,19 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     val seriesCache = remember { mutableStateMapOf<String, Repo.SeriesData>() }
     val seasonSel = remember { mutableStateMapOf<String, Int>() }
 
-    fun refresh() = scope.launch {
+    fun refresh(force: Boolean) = scope.launch {
         val p = app.db.playlists().get(id) ?: return@launch
         playlist = p
         xtream = app.repo.xtreamOf(p) != null
         if (!xtream) return@launch   // M3U: ya se cargó con la lista
         loading = true; error = null
-        runCatching { app.repo.refreshVod(p, kind) { n -> attempt = n } }
+        runCatching { app.repo.refreshVod(p, kind, force) { n -> attempt = n } }
             .onFailure { error = "No se pudo actualizar tras 10 intentos (${it.message}). Se muestra lo último guardado." }
         loaded = true
         loading = false
     }
     // Se actualiza solo al entrar en la sección (o con el botón)
-    LaunchedEffect(Unit) { refresh() }
+    LaunchedEffect(Unit) { refresh(false) }
 
     val progress by app.db.progress().all().collectAsState(emptyList())
     val prog = remember(progress) { progress.associateBy { it.url } }
@@ -186,26 +188,55 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     val searchCat = category?.let { c -> when { c == FAV || c == RECENT -> null; c.startsWith(RECENT + SEP) -> c.substringAfter(SEP); else -> c } }
     val firstItemFocus = remember { FocusRequester() }
     fun toResults() { if (runCatching { firstItemFocus.requestFocus() }.isFailure) focusManager.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }
-    val itemsRaw by remember(dbKind, category, query) {
+    // Busca al dejar de escribir un momento, no con cada letra
+    val typed by produceState("", query) { if (query.isNotBlank()) delay(250); value = query }
+    val items by remember(dbKind, category, typed) {
+        val q = globOf(typed)
         when {
             // Dentro de una carpeta (p. ej. un idioma) se busca solo en ella
-            query.isNotBlank() && category == FAV -> app.db.favs().all(id, favKind).let { f -> kotlinx.coroutines.flow.flow { f.collect { l ->
-                emit(l.filter { it.name.contains(query.trim(), ignoreCase = true) }.map { it.toVod() }) } } }
-            query.isNotBlank() && searchCat != null -> if (dbKind == "episode") dao.m3uSeriesSearchIn(id, searchCat, query.trim()) else dao.searchIn(id, dbKind, searchCat, query.trim())
-            query.isNotBlank() -> if (dbKind == "episode") dao.m3uSeriesSearch(id, query.trim()) else dao.search(id, dbKind, query.trim())
+            typed.isNotBlank() && category == FAV -> app.db.favs().all(id, favKind).map { l -> l.filter { matches(it.name, typed) }.map { it.toVod() } }
+            typed.isNotBlank() && searchCat != null -> if (dbKind == "episode") dao.m3uSeriesSearchIn(id, searchCat, q) else dao.searchIn(id, dbKind, searchCat, q)
+            typed.isNotBlank() -> if (dbKind == "episode") dao.m3uSeriesSearch(id, q) else dao.search(id, dbKind, q)
             category == null -> kotlinx.coroutines.flow.flowOf(emptyList())
-            category == FAV -> app.db.favs().all(id, favKind).let { f -> kotlinx.coroutines.flow.flow { f.collect { l -> emit(l.map { it.toVod() }) } } }
+            category == FAV -> app.db.favs().all(id, favKind).map { l -> l.map { it.toVod() } }
             category!!.startsWith(RECENT + SEP) -> category!!.substringAfter(SEP).let { c ->
                 if (dbKind == "episode") dao.m3uSeriesRecentIn(id, c, since) else dao.recentIn(id, dbKind, c, since) }
             dbKind == "episode" -> dao.m3uSeriesIn(id, category!!)
             else -> dao.inCategory(id, dbKind, category!!)
-        }
+        }.let { f ->
+            // De más moderna a más antigua por el año (del nombre "(2019)" o del dato de la lista); sin año, al final en el orden de la lista.
+            // Fuera del hilo de la pantalla: con miles de carátulas la tele se quedaba parada al abrir la carpeta
+            if ((category?.startsWith(RECENT) == true || category == FAV) && typed.isBlank()) f
+            else f.map { l -> l.map { it to (yearOf(it) ?: Int.MIN_VALUE) }.sortedByDescending { it.second }.map { it.first } }
+        }.flowOn(kotlinx.coroutines.Dispatchers.Default)
     }.collectAsState(emptyList())
-    // De más moderna a más antigua por el año (del nombre "(2019)" o del dato de la lista); sin año, al final en el orden de la lista
-    val items = remember(itemsRaw) { if ((category?.startsWith(RECENT) == true || category == FAV) && query.isBlank()) itemsRaw else itemsRaw.sortedByDescending { yearOf(it) ?: Int.MIN_VALUE } }
     val cont = remember(progress, kind) {
         progress.filter { !it.watched && it.positionMs > 0 && (if (kind == "movie") it.seriesKey.isEmpty() else it.seriesKey.isNotEmpty()) }
             .sortedByDescending { it.updated }
+    }
+
+    // Continuar un episodio: se busca su serie para que pase al siguiente capítulo como al abrirlo desde la ficha
+    var opening by remember { mutableStateOf(false) }
+    fun resume(pr: Progress) = scope.launch {
+        if (opening) return@launch
+        var list = listOf(PlayItem(pr.title, pr.url, pr.poster, pr.seriesKey)); var at = 0
+        if (pr.seriesKey.isNotEmpty()) {
+            opening = true
+            try {
+                kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                    runCatching {
+                        val pid = pr.seriesKey.substringBefore(':').toLong(); val sUrl = pr.seriesKey.substringAfter(':')
+                        val p = app.db.playlists().get(pid)!!
+                        val s = if (app.repo.xtreamOf(p) != null) dao.byUrl(pid, "series", sUrl)!!
+                            else Vod(playlistId = pid, kind = "series", category = "", name = sUrl, poster = pr.poster, url = sUrl, series = sUrl, idx = 0)
+                        val data = seriesCache[sUrl]?.takeIf { pid == id } ?: app.repo.seriesInfo(p, s).also { if (pid == id) seriesCache[sUrl] = it }
+                        episodeItems(pid, s, data.episodes)
+                    }.getOrNull()
+                }?.let { all -> val i = all.indexOfFirst { it.url == pr.url }; if (i >= 0) { list = all; at = i } }
+            } finally { opening = false }
+        }
+        resumeAt = pr.positionMs
+        playing = list to at
     }
 
     LaunchedEffect(category, query) { gridState.scrollToItem(0) }
@@ -285,10 +316,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                     item {
                         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(cont, key = { it.url }) { pr ->
-                                ContinueCard(pr, app.isTv, onRemove = { scope.launch { app.db.progress().remove(pr.url) } }) {
-                                    resumeAt = pr.positionMs
-                                    playing = listOf(PlayItem(pr.title, pr.url, pr.poster, pr.seriesKey)) to 0
-                                }
+                                ContinueCard(pr, app.isTv, onRemove = { scope.launch { app.db.progress().remove(pr.url) } }) { resume(pr) }
                             }
                         }
                     }
@@ -362,7 +390,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                         Icon(if (category == FAV) Icons.Default.Star else Icons.Default.StarBorder, "Favoritas", tint = if (category == FAV) Color(0xFFFFC107) else LocalContentColor.current)
                     }
                 }
-                if (xtream) IconButton({ refresh() }, Modifier.tvFocus()) { Icon(Icons.Default.Refresh, "Actualizar") }
+                if (xtream) IconButton({ refresh(true) }, Modifier.tvFocus()) { Icon(Icons.Default.Refresh, "Actualizar") }
             }
         )
         Text(listOfNotNull(playlist?.name, title, category?.let { if (it.startsWith(RECENT)) RECENT_NAME else if (it == FAV) "★ Favoritas" else null }, category?.takeIf { it != RECENT && it != FAV }?.substringAfter(SEP)).joinToString("  ›  "), Modifier.padding(start = 16.dp, end = 16.dp, bottom = 6.dp),
@@ -377,7 +405,10 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                 scope.launch { delay(200); toResults() }
             }),
             trailingIcon = { IconButton({ searching = false; query = "" }) { Icon(Icons.Default.Close, "Cerrar") } })
-        if (loading) {
+        if (opening) {
+            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
+            Text("Abriendo el episodio…", Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color.Gray, fontSize = 12.sp)
+        } else if (loading) {
             LinearProgressIndicator(Modifier.fillMaxWidth(), color = Accent)
             Text(if (attempt <= 1) "Cargando $title…" else "Cargando $title… (intento $attempt de 10)",
                 Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Color.Gray, fontSize = 12.sp)
@@ -558,6 +589,11 @@ private fun episodeTitle(series: String, e: Repo.Episode): String {
     return t.ifBlank { "Episodio ${e.num}" }
 }
 
+/** Episodios de la serie, en orden, listos para reproducir. */
+private fun episodeItems(pid: Long, s: Vod, eps: List<Repo.Episode>) = eps.map {
+    PlayItem("${s.name} · T${it.season}E${it.num} ${episodeTitle(s.name, it)}", it.url, it.image ?: s.poster, "$pid:${s.url}", cover = s.poster ?: it.image)
+}
+
 @Composable
 private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progress>, dls: Map<String, Download>, fav: Boolean, onFav: () -> Unit, cache: MutableMap<String, Repo.SeriesData>,
                          seasonSel: MutableMap<String, Int>, epState: androidx.compose.foundation.lazy.LazyListState, lastEp: String?,
@@ -580,7 +616,7 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
     val seasons = remember(eps) { eps.groupBy { it.season }.map { it.key to it.value.size } }
     var season by remember(seasons) { mutableIntStateOf(seasonSel[s.url]?.takeIf { n -> seasons.any { it.first == n } } ?: seasons.firstOrNull()?.first ?: 0) }
     LaunchedEffect(season) { seasonSel[s.url] = season }
-    val all = remember(eps) { eps.map { PlayItem("${s.name} · T${it.season}E${it.num} ${episodeTitle(s.name, it)}", it.url, it.image ?: s.poster, key, cover = s.poster ?: it.image) } }
+    val all = remember(eps) { episodeItems(p.id, s, eps) }
     val first = remember { FocusRequester() }
     LaunchedEffect(data) { if (data != null) { delay(100); runCatching { first.requestFocus() } } }
     val cfg = androidx.compose.ui.platform.LocalConfiguration.current
@@ -725,9 +761,10 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
         val startMs = 5_000
         return ExoPlayer.Builder(act, playerRenderers(act, app.prefs.stereoMix))
             .setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
-                .setBufferDurationsMs(maxMs, maxMs, startMs, startMs).build())
+                .setBufferDurationsMs(maxMs, maxMs, startMs, startMs).setTargetBufferBytes(bufferBytes()).build())
+            .setAudioAttributes(movieAudio, true).setHandleAudioBecomingNoisy(true)
             .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(act,
-                OkHttpDataSource.Factory(http).setUserAgent(USER_AGENT)).setTransferListener(net)))
+                OkHttpDataSource.Factory(playHttp).setUserAgent(USER_AGENT)).setTransferListener(net)))
             .build().also { it.addAnalyticsListener(net) }
     }
     val player = remember { build() }
@@ -767,24 +804,60 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
         ).distinctBy { it.localConfiguration?.uri.toString() + it.localConfiguration?.mimeType }
     }
     var startAt by remember { mutableLongStateOf(0L) }
-    fun load(i: Int, at: Long, v: Int = 0) {
-        err = null; variant = v
+    var started by remember { mutableStateOf(false) }   // este vídeo ha llegado a verse
+    var tries by remember { mutableIntStateOf(0) }
+    fun load(i: Int, at: Long, v: Int = 0, msg: String? = null) {
+        err = msg; variant = v
+        if (msg == null) { started = false; tries = 0 }
         if (v == 0) startAt = at
         player.setMediaItem(variants(list[i])[v], at)
         player.prepare(); player.playWhenReady = !paused
     }
+    /** Pasa al siguiente episodio (una sola vez aunque se pida dos: p. ej. OK mantenido justo al acabar). */
+    fun advance(from: Int) {
+        val done = progressOf(list[from], true)
+        scope.launch {
+            app.db.progress().put(done)
+            if (index != from) return@launch
+            if (from + 1 >= list.size) { close(); return@launch }
+            val at = app.db.progress().get(list[from + 1].url)?.takeIf { !it.watched }?.positionMs ?: 0
+            if (index != from) return@launch
+            pos = 0; dur = 0
+            index = from + 1
+            load(index, at)
+        }
+    }
+    /** Corte de red: se vuelve a conectar en el mismo minuto. false si ya se ha intentado demasiado. */
+    fun reconnect(): Boolean {
+        if (tries >= 6 || list[index].src != list[index].url) return false
+        tries++
+        val i = index; val at = maxOf(player.currentPosition, 0L); val m = "Se ha cortado la conexión. Reconectando… ($tries/6)"
+        err = m
+        scope.launch { delay(1500L * tries); if (index == i) load(i, if (started) at else startAt, variant, m) }
+        return true
+    }
     val listener = remember {
         object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) scope.launch {
-                    app.db.progress().put(progressOf(list[index], true))
-                    // Siguiente episodio automático
-                    if (index + 1 < list.size) { index++; load(index, app.db.progress().get(list[index].url)?.takeIf { !it.watched }?.positionMs ?: 0) }
-                    else close()
+                if (state == Player.STATE_READY) { started = true; err = null }
+                if (state == Player.STATE_ENDED) {
+                    // "Acaba" mucho antes del final: es un corte del servidor, no el final
+                    val d = player.duration
+                    if (d > 60_000 && player.currentPosition < d * 0.9 && reconnect()) return
+                    advance(index)
                 }
             }
+            // Llamada, otra app con sonido o auriculares quitados: queda en pausa de verdad
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) { if (playWhenReady == paused) { paused = !playWhenReady; touch++ } }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 val c = error.errorCode
+                val http = generateSequence(error.cause) { it.cause }.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+                // Red caída o servidor que corta a mitad: reconectar donde iba
+                val netErr = c == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+                    c == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT ||
+                    c == androidx.media3.common.PlaybackException.ERROR_CODE_IO_UNSPECIFIED ||
+                    c == androidx.media3.common.PlaybackException.ERROR_CODE_TIMEOUT || (http != null && started)
+                if (netErr && reconnect()) return
                 val formatErr = c == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED ||
                     c == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
                     c == androidx.media3.common.PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED ||
@@ -799,11 +872,11 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
                 val n = variants(list[index]).size
                 if ((formatErr || decodeErr) && variant + 1 < n) {
                     // Otra versión del mismo vídeo (otro contenedor o transcodificada por el servidor)
-                    err = "Probando otro formato… (${variant + 2} de $n)"
-                    load(index, startAt, variant + 1)
+                    load(index, if (started) maxOf(player.currentPosition, 0L) else startAt, variant + 1, "Probando otro formato… (${variant + 2} de $n)")
                 } else err = when {
                     decodeErr -> "No se puede reproducir: este dispositivo no sabe decodificar el vídeo" +
                         (codec?.let { " ($it)" } ?: "") + ". Suele pasar con Xvid/DivX, HEVC de 10 bits o resoluciones 4K en móviles/teles antiguos."
+                    http != null -> "No se puede reproducir: el servidor ha respondido con el error $http" + (when (http) { 401, 403 -> " (cuenta sin permiso, caducada o con demasiados aparatos conectados)."; 404 -> " (el vídeo ya no está)."; else -> "." })
                     formatErr -> "No se puede reproducir: el servidor envía este vídeo en un formato no compatible (p. ej. AVI o WMV)."
                     else -> "No se puede reproducir: ${error.errorCodeName}"
                 }
@@ -815,34 +888,34 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     var skipHidden by remember(index) { mutableStateOf(false) }
     val left = dur - pos
     val nextCard = list[index].seriesKey.isNotEmpty() && index + 1 < list.size && dur > 60_000 && left in 1..30_000 && !skipHidden && err == null
-    fun goNext() {
-        val done = progressOf(list[index], true)
-        scope.launch {
-            app.db.progress().put(done)
-            pos = 0; dur = 0
-            index++
-            load(index, app.db.progress().get(list[index].url)?.takeIf { !it.watched }?.positionMs ?: 0)
-        }
-    }
+    fun goNext() { if (index + 1 < list.size) advance(index) }
+    /** Lo que se guarda al salir o cada 10 s; null si no ha llegado a verse (no se pisa lo que hubiera guardado). */
+    fun toSave() = if (started && player.playbackState != Player.STATE_ENDED && player.currentPosition > 5_000) progressOf(list[index], false) else null
     fun seek(d: Long) { player.seekTo((player.currentPosition + d).coerceIn(0, maxOf(0, player.duration))); touch++ }
     DisposableEffect(Unit) {
         act.playing = true
         // Al salir de la app sin ventana flotante: pausa
-        act.stopPlayback = { paused = true; player.playWhenReady = false }
+        @kotlin.OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
+        val stop: () -> Unit = {
+            paused = true; player.playWhenReady = false
+            // Se guarda ya: el sistema puede cerrar la app mientras está en segundo plano
+            toSave()?.let { pr -> kotlinx.coroutines.GlobalScope.launch { app.db.progress().put(pr) } }
+        }
+        act.stopPlayback = stop
         player.addListener(listener)
         load(index, startPos)
         if (!app.isTv) act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
-            val pr = if (player.playbackState != Player.STATE_ENDED) progressOf(list[index], false) else null
+            val pr = toSave()
             @kotlin.OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
             kotlinx.coroutines.GlobalScope.launch { pr?.let { app.db.progress().put(it) } }
             player.removeListener(listener); player.release(); net.release()
-            act.playing = false; act.stopPlayback = null
+            if (act.stopPlayback === stop) { act.playing = false; act.stopPlayback = null }
             if (!app.isTv) act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
     // Guarda la posición cada 10 s
-    LaunchedEffect(index) { while (true) { delay(10_000); if (player.isPlaying) app.db.progress().put(progressOf(list[index], false)) } }
+    LaunchedEffect(index) { while (true) { delay(10_000); if (player.isPlaying) { tries = 0; toSave()?.let { app.db.progress().put(it) } } } }
     // Tiempo, duración y cargado
     LaunchedEffect(player) { while (true) { pos = player.currentPosition; dur = player.duration.coerceAtLeast(0); buffered = player.bufferedPosition; delay(500) } }
     // Los controles se ocultan a los 5 s (no en pausa)
@@ -875,6 +948,9 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
             .focusRequester(focus).focusable()
             .onKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onKeyEvent false
+                // OK mantenido: cuenta como una sola pulsación (antes podía saltar varios capítulos)
+                val ok = e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || e.nativeKeyEvent.keyCode == android.view.KeyEvent.KEYCODE_ENTER
+                if (ok && e.nativeKeyEvent.repeatCount > 0) return@onKeyEvent true
                 // Recuadro de siguiente episodio visible: OK salta, ◀ lo cierra
                 if (nextCard && !controls) when (e.nativeKeyEvent.keyCode) {
                     android.view.KeyEvent.KEYCODE_DPAD_CENTER, android.view.KeyEvent.KEYCODE_ENTER -> { goNext(); return@onKeyEvent true }
@@ -916,7 +992,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     ) {
         AndroidView(
             factory = { c -> PlayerView(c).apply { useController = false; keepScreenOn = true; setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS) } },
-            update = { it.player = player },
+            update = { it.player = player; it.keepScreenOn = !paused },
             modifier = Modifier.fillMaxSize()
         )
         err?.let { Text(it, Modifier.align(Alignment.Center).background(Color(0xCC1C1F27)).padding(16.dp), color = Color.White) }

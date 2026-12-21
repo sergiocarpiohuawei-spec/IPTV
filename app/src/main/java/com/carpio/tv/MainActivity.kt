@@ -23,6 +23,8 @@ class MainActivity : ComponentActivity() {
     val inPip = mutableStateOf(false)
     /** Lo pone la pantalla de canales: para la reproducción. */
     var stopPlayback: (() -> Unit)? = null
+    /** Al volver a la app (en la tele sigue el canal que se estaba viendo). */
+    var resumePlayback: (() -> Unit)? = null
 
     private fun pipParams() = PictureInPictureParams.Builder().setAspectRatio(Rational(16, 9)).apply {
         if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(playing)
@@ -52,13 +54,13 @@ class MainActivity : ComponentActivity() {
         if (!isInPictureInPictureMode && !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) closeApp()
     }
 
+    override fun onStart() { super.onStart(); resumePlayback?.invoke() }
+
     private fun closeApp() { stopPlayback?.invoke(); finishAndRemoveTask() }
 
     /** Si la app queda en segundo plano sin ventana flotante (o se cierra la flotante), se para el canal. */
     override fun onStop() {
         super.onStop()
-        val app = application as App
-        if (app.isTv) return
         if (isInPictureInPictureMode) closeApp() else stopPlayback?.invoke()
     }
 }

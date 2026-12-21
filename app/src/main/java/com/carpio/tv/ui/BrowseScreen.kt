@@ -68,19 +68,26 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     val playingFocus = remember { androidx.compose.ui.focus.FocusRequester() }
     val ctl = remember { PlayerController(act, app.prefs.bufferSeconds, app.prefs.aspectMode) }
     DisposableEffect(Unit) {
-        act.stopPlayback = { ctl.stop() }
-        onDispose { act.playing = false; act.stopPlayback = null; ctl.release() }
+        val stop = { if (app.isTv) ctl.suspendPlayback() else ctl.stop() }
+        val resume = { ctl.resumePlayback() }
+        act.stopPlayback = stop; act.resumePlayback = resume
+        onDispose {
+            // Solo si no los ha cambiado ya la pantalla siguiente
+            if (act.stopPlayback === stop) { act.playing = false; act.stopPlayback = null }
+            if (act.resumePlayback === resume) act.resumePlayback = null
+            ctl.release()
+        }
     }
     act.playing = ctl.current != null
 
-    fun refresh() = scope.launch {
+    fun refresh(force: Boolean) = scope.launch {
         val p = app.db.playlists().get(id) ?: return@launch
         loading = true; error = null
-        runCatching { app.repo.refresh(p) }.onFailure { error = "Error al actualizar: ${it.message}" }
+        runCatching { app.repo.refresh(p, force) }.onFailure { error = "Error al actualizar: ${it.message}" }
         playlist = app.db.playlists().get(id)
         loading = false
     }
-    LaunchedEffect(id) { playlist = app.db.playlists().get(id); refresh() }
+    LaunchedEffect(id) { playlist = app.db.playlists().get(id); refresh(false) }
 
     var tvFull by remember { mutableStateOf(false) }
     val folders by dao.folders(id).collectAsState(initial = emptyList())
@@ -126,8 +133,10 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
             dismissButton = { TextButton({ pinTarget = null }, guard.tvFocus()) { Text("Cancelar", color = Color.White) } }
         )
     }
-    val channels by remember(folder, query) {
-        val q = query.trim()
+    // Busca al dejar de escribir un momento, no con cada letra
+    val typed by produceState("", query) { if (query.isNotBlank()) kotlinx.coroutines.delay(250); value = query }
+    val channels by remember(folder, typed) {
+        val q = if (typed.isBlank()) "" else com.carpio.tv.data.globOf(typed)
         when {
             folder != null && q.isNotEmpty() -> dao.searchIn(id, folder!!, q)
             folder != null -> dao.inFolder(id, folder!!)
@@ -208,7 +217,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                 IconButton({ if (searching) { searching = false; query = "" } else searching = true }) {
                     Icon(Icons.Default.Search, "Buscar", tint = if (searching) Accent else LocalContentColor.current)
                 }
-                IconButton({ refresh() }, enabled = !loading) { Icon(Icons.Default.Refresh, "Actualizar") }
+                IconButton({ refresh(true) }, enabled = !loading) { Icon(Icons.Default.Refresh, "Actualizar") }
             }
         )
     }) { pad ->

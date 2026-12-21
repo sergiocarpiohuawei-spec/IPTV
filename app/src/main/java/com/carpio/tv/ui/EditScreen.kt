@@ -96,7 +96,7 @@ fun EditScreen(app: App, id: Long?, back: () -> Unit) {
                         id = existing?.id ?: 0, name = name.trim(),
                         type = if (tab == 0) "M3U" else "XTREAM",
                         url = url.trim(), server = server.trim(), username = user.trim(), password = pass,
-                        streamFormat = format, lastUpdated = 0, expDate = existing?.expDate ?: 0
+                        streamFormat = format, lastUpdated = existing?.lastUpdated ?: 0, expDate = existing?.expDate ?: 0
                     )
                     scope.launch {
                         if (existing == null) app.db.playlists().insert(p) else app.db.playlists().update(p)

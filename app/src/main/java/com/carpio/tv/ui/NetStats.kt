@@ -47,7 +47,7 @@ class NetStats : TransferListener, AnalyticsListener {
         val dt = now - lastT
         if (dt > 0) speedKbps = (b - lastBytes) * 8 / dt  // bits/ms = kbit/s
         lastBytes = b; lastT = now
-        if (url != null && now - lastPingAt > 5_000) { lastPingAt = now; exec.execute { ping(url) } }
+        if (url != null && now - lastPingAt > 5_000) { lastPingAt = now; runCatching { exec.execute { ping(url) } } }
     }
 
     private fun ping(url: String) {
