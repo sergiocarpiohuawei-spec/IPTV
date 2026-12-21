@@ -117,6 +117,9 @@ data class Progress(
     val seriesKey: String = ""   // si es episodio: identificador de su serie
 )
 
+/** Posición especial de "Continuar viendo": capítulo sin empezar que toca ver después del último acabado. */
+const val NEXT_UP = 1L
+
 @Dao
 interface PlaylistDao {
     @Query("SELECT * FROM Playlist ORDER BY name") fun all(): Flow<List<Playlist>>
@@ -195,6 +198,8 @@ interface ProgressDao {
     @Query("SELECT * FROM Progress WHERE url=:url") suspend fun get(url: String): Progress?
     @Upsert suspend fun put(p: Progress)
     @Query("DELETE FROM Progress WHERE url=:url") suspend fun remove(url: String)
+    /** Quita una serie entera de "Continuar viendo" (los capítulos ya vistos siguen marcados). */
+    @Query("DELETE FROM Progress WHERE seriesKey=:key AND watched=0") suspend fun removeSeries(key: String)
 }
 
 @Dao

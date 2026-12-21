@@ -1,8 +1,13 @@
 {
-  "versionCode": 86,
-  "versionName": "1.51",
-  "notes": "Revisión general. Cortes: los canales, las pelis y la radio se reconectan solos (las pelis, en el mismo minuto). Si el servidor falla o manda la lista vacía, se conserva la que tenías. Al volver a entrar en una sección antes de 15 minutos no se descarga otra vez (botón Actualizar para forzarlo), y al actualizar no se pierde el sitio. Buscar sin tildes y con palabras sueltas (casa papel). Continuar viendo una serie ya pasa al siguiente capítulo. Mantener OK ya no salta varios capítulos. Tele: al salir a Inicio se corta el canal y al volver sigue. La radio se apaga al cerrar el canal y silenciar no la descuadra. Pausa automática con llamadas o al quitar los auriculares. Menos memoria en la tele y carpetas grandes más ágiles.",
+  "versionCode": 87,
+  "versionName": "1.52",
+  "notes": "Al pasar de la miniatura a pantalla completa (y al revés) el canal ya no se corta ni se vuelve a conectar. Continuar viendo: al acabar un capítulo aparece el siguiente, y cada serie sale una sola vez. Guía: si tu proveedor la da, se ve lo que echan ahora y después debajo del nombre del canal; si no la da, no aparece nada.",
   "history": [
+    {
+      "code": 87,
+      "name": "1.52",
+      "notes": "Al pasar de la miniatura a pantalla completa (y al revés) el canal ya no se corta ni se vuelve a conectar. Continuar viendo: al acabar un capítulo aparece el siguiente, y cada serie sale una sola vez. Guía: si tu proveedor la da, se ve lo que echan ahora y después debajo del nombre del canal; si no la da, no aparece nada."
+    },
     {
       "code": 86,
       "name": "1.51",

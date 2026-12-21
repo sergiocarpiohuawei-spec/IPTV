@@ -184,7 +184,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
         CastDialog(ch, onDismiss = { casting = false }, onSent = { casting = false; ctl.stop() })
     }
 
-    // Miniatura = buffer mínimo; pantalla completa = buffer configurado
+    // La miniatura arranca antes; es el mismo reproductor en los dos tamaños
     LaunchedEffect(fullscreen) { ctl.usePreview(!fullscreen) }
 
     if (multi) {
@@ -259,6 +259,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
       Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
             if (ctl.current != null && !app.isTv) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = expand)
+            if (ctl.current != null && !app.isTv) EpgInfo(ctl.current?.url, Modifier.padding(horizontal = 12.dp, vertical = 5.dp), 13.sp, next = false)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Text(it, color = Accent, modifier = Modifier.padding(12.dp)) }
             val showChannels = folder != null || query.isNotBlank()
@@ -328,6 +329,7 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                     color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 14.sp)
             }
             Text(ctl.current?.name ?: "", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
+            EpgInfo(ctl.current?.url, Modifier.padding(vertical = 4.dp))
             Text(if (pf) "◀ volver a la lista · OK pantalla completa" else "▶ para seleccionar la imagen · OK otra vez sobre el canal = pantalla completa",
                 color = Color.Gray, style = MaterialTheme.typography.bodySmall)
         }
@@ -455,6 +457,9 @@ fun PlayerBox(
         }
         if (full && panel) ChannelPanel(ctl, Modifier.align(Alignment.CenterStart).fillMaxHeight().width(300.dp),
             onPick = { ctl.play(it, ctl.channels); panel = false }, onClose = { panel = false })
+        // Programa actual, con los controles visibles (si hay guía)
+        if (full && controls && !tech) EpgInfo(ctl.current?.url, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 12.dp)
+            .background(Color(0xAA000000), RoundedCornerShape(8.dp)).padding(10.dp))
         toast?.let { Text(it, color = Color.White, modifier = Modifier.align(Alignment.TopCenter).padding(top = 64.dp)
             .background(Color(0xCC1C1F27), RoundedCornerShape(8.dp)).padding(12.dp)) }
         if (full && tech) TechInfoBox(ctl, Modifier.align(Alignment.BottomStart).padding(start = 12.dp, bottom = 72.dp))

@@ -13,6 +13,7 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.carpio.tv.data.Channel
 import com.carpio.tv.data.USER_AGENT
@@ -31,9 +32,8 @@ val movieAudio: androidx.media3.common.AudioAttributes = androidx.media3.common.
 @OptIn(UnstableApi::class)
 class PlayerController(private val ctx: Context, bufferSeconds: Int, val defaultAspect: Int = 0, private val screens: Int = 1) {
     var bufferSeconds by mutableIntStateOf(bufferSeconds); private set
-    /** Miniatura / vista previa: buffer mínimo para que arranque al momento. */
+    /** Miniatura / vista previa: arranca al momento, con 1 s cargado. */
     var preview by mutableStateOf(false); private set
-    private val effectiveBuffer get() = if (preview) PREVIEW_BUFFER else bufferSeconds
     var current by mutableStateOf<Channel?>(null); private set
     var status by mutableStateOf<String?>(null); private set
     var noVideo: String? = null; private set
@@ -50,21 +50,22 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     var player: ExoPlayer by mutableStateOf(build()); private set
 
     private fun build(): ExoPlayer {
-        val bufMs = effectiveBuffer * 1000
+        val bufMs = bufferSeconds * 1000
         // FFmpeg como decodificador de audio de respaldo: AC3, E-AC3, MP2, DTS… que muchos móviles no traen
         val renderers = playerRenderers(ctx, (ctx.applicationContext as com.carpio.tv.App).prefs.stereoMix)
         return ExoPlayer.Builder(ctx, renderers)
             .setLoadControl(
-                DefaultLoadControl.Builder()
-                    // Arranca (y se recupera tras un corte) con 10 s como mucho y sigue cargando hasta el buffer configurado
-                    .setBufferDurationsMs(
-                        maxOf(START_MS, bufMs),            // mínimo que intenta mantener cargado
-                        maxOf(START_MS, bufMs),            // máximo
-                        minOf(START_MS, bufMs),            // para empezar a reproducir
-                        minOf(START_MS, bufMs)             // para seguir tras un corte
-                    )
-                    .setTargetBufferBytes(bufferBytes(screens))
-                    .build()
+                // Arranca (y se recupera tras un corte) con 10 s como mucho y sigue cargando hasta el buffer configurado.
+                // En miniatura basta con 1 s. Es el mismo reproductor en los dos tamaños: al ampliar no se corta ni se vuelve a conectar.
+                object : DefaultLoadControl(
+                    androidx.media3.exoplayer.upstream.DefaultAllocator(true, androidx.media3.common.C.DEFAULT_BUFFER_SEGMENT_SIZE),
+                    maxOf(START_MS, bufMs), maxOf(START_MS, bufMs),    // cargado: mínimo y máximo
+                    minOf(START_MS, bufMs), minOf(START_MS, bufMs),    // para empezar y para seguir tras un corte
+                    bufferBytes(screens), DEFAULT_PRIORITIZE_TIME_OVER_SIZE_THRESHOLDS, DEFAULT_BACK_BUFFER_DURATION_MS, DEFAULT_RETAIN_BACK_BUFFER_FROM_KEYFRAME
+                ) {
+                    override fun shouldStartPlayback(p: LoadControl.Parameters) =
+                        (previewNow && p.bufferedDurationUs >= PREVIEW_START_US) || super.shouldStartPlayback(p)
+                }
             )
             .setMediaSourceFactory(DefaultMediaSourceFactory(androidx.media3.datasource.DefaultDataSource.Factory(ctx,
                 OkHttpDataSource.Factory(playHttp).setUserAgent(USER_AGENT)).setTransferListener(net)))
@@ -147,14 +148,14 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
     fun setBuffer(seconds: Int) {
         if (seconds == bufferSeconds) return
         bufferSeconds = seconds
-        if (!preview) rebuild()
+        rebuild()
     }
 
-    /** Cambia entre miniatura (buffer mínimo) y pantalla completa (buffer configurado). */
+    /** Copia de [preview] para el hilo de reproducción. */
+    @Volatile private var previewNow = false
+    /** Cambia entre miniatura y pantalla completa, sin tocar lo que se está viendo. */
     fun usePreview(on: Boolean) {
-        if (on == preview) return
-        preview = on
-        if (PREVIEW_BUFFER != bufferSeconds) rebuild()
+        preview = on; previewNow = on
     }
 
     private fun rebuild() {
@@ -302,12 +303,12 @@ class PlayerController(private val ctx: Context, bufferSeconds: Int, val default
             sb.append("Audio: ${codec(a.sampleMimeType)} ${a.channelCount} canales ${a.sampleRate / 1000.0} kHz")
             a.language?.let { sb.append(" · $it") }
         } else sb.append("Audio: — (sin pista de audio decodificable)")
-        sb.append("\nBuffer: ${"%.1f".format(buf)} s de ${effectiveBuffer} s" + if (preview) " (miniatura)" else "")
+        sb.append("\nBuffer: ${"%.1f".format(buf)} s de $bufferSeconds s")
         net.tick(current?.url)
         sb.append("\n").append(net.summary())
         if (retries > 0) sb.append(" · reconexiones: $retries")
         return sb.toString()
     }
 
-    companion object { const val MAX_RETRIES = 5; const val PREVIEW_BUFFER = 1; const val START_MS = 10000 }
+    companion object { const val MAX_RETRIES = 5; const val PREVIEW_START_US = 1_000_000L; const val START_MS = 10000 }
 }

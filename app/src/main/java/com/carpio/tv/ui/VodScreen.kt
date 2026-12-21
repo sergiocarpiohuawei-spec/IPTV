@@ -213,6 +213,8 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
     val cont = remember(progress, kind) {
         progress.filter { !it.watched && it.positionMs > 0 && (if (kind == "movie") it.seriesKey.isEmpty() else it.seriesKey.isNotEmpty()) }
             .sortedByDescending { it.updated }
+            // De cada serie, solo el capítulo por el que se va
+            .distinctBy { it.seriesKey.ifEmpty { it.url } }
     }
 
     // Continuar un episodio: se busca su serie para que pase al siguiente capítulo como al abrirlo desde la ficha
@@ -224,14 +226,18 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
             opening = true
             try {
                 kotlinx.coroutines.withTimeoutOrNull(8_000) {
-                    runCatching {
-                        val pid = pr.seriesKey.substringBefore(':').toLong(); val sUrl = pr.seriesKey.substringAfter(':')
-                        val p = app.db.playlists().get(pid)!!
-                        val s = if (app.repo.xtreamOf(p) != null) dao.byUrl(pid, "series", sUrl)!!
-                            else Vod(playlistId = pid, kind = "series", category = "", name = sUrl, poster = pr.poster, url = sUrl, series = sUrl, idx = 0)
-                        val data = seriesCache[sUrl]?.takeIf { pid == id } ?: app.repo.seriesInfo(p, s).also { if (pid == id) seriesCache[sUrl] = it }
-                        episodeItems(pid, s, data.episodes)
-                    }.getOrNull()
+                    val sUrl = pr.seriesKey.substringAfter(':')
+                    // La enviada desde el móvil lleva el número de lista del móvil: se prueba también con la lista abierta
+                    listOfNotNull(pr.seriesKey.substringBefore(':').toLongOrNull(), id).distinct().firstNotNullOfOrNull { pid ->
+                        try {
+                            val p = app.db.playlists().get(pid)!!
+                            val s = if (app.repo.xtreamOf(p) != null) dao.byUrl(pid, "series", sUrl)!!
+                                else Vod(playlistId = pid, kind = "series", category = "", name = sUrl, poster = pr.poster, url = sUrl, series = sUrl, idx = 0)
+                            val data = seriesCache[sUrl]?.takeIf { pid == id } ?: app.repo.seriesInfo(p, s).also { if (pid == id) seriesCache[sUrl] = it }
+                            // Se conserva la clave con la que se guardó, para que siga siendo la misma serie
+                            episodeItems(pid, s, data.episodes).map { it.copy(seriesKey = pr.seriesKey) }.takeIf { l -> l.any { it.url == pr.url } }
+                        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { null }
+                    }
                 }?.let { all -> val i = all.indexOfFirst { it.url == pr.url }; if (i >= 0) { list = all; at = i } }
             } finally { opening = false }
         }
@@ -316,7 +322,7 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
                     item {
                         LazyRow(contentPadding = PaddingValues(horizontal = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(cont, key = { it.url }) { pr ->
-                                ContinueCard(pr, app.isTv, onRemove = { scope.launch { app.db.progress().remove(pr.url) } }) { resume(pr) }
+                                ContinueCard(pr, app.isTv, onRemove = { scope.launch { if (pr.seriesKey.isEmpty()) app.db.progress().remove(pr.url) else app.db.progress().removeSeries(pr.seriesKey) } }) { resume(pr) }
                             }
                         }
                     }
@@ -430,7 +436,8 @@ private fun ContinueCard(pr: Progress, tv: Boolean, onRemove: () -> Unit, onClic
             }
             Column(Modifier.padding(start = 8.dp, end = 4.dp)) {
                 Text(pr.title, color = Color.White, fontSize = if (tv) 11.sp else 13.sp, maxLines = 4, overflow = TextOverflow.Ellipsis)
-                Text(fmtTime(pr.positionMs) + if (pr.durationMs > 0) " / " + fmtTime(pr.durationMs) else "", color = Color.Gray, fontSize = 11.sp)
+                if (pr.positionMs <= NEXT_UP) Text("Siguiente capítulo", color = Accent, fontSize = 11.sp)
+                else Text(fmtTime(pr.positionMs) + if (pr.durationMs > 0) " / " + fmtTime(pr.durationMs) else "", color = Color.Gray, fontSize = 11.sp)
             }
         }
         // Aspa al lado (no encima) para que con el mando se llegue con ▶
@@ -686,7 +693,7 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
                     Text(episodeTitle(s.name, e), color = Color.White, fontSize = 15.sp, lineHeight = 19.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     when {
                         watched -> Text("Visto", color = Accent, fontSize = 12.sp)
-                        pr != null && pr.positionMs > 0 -> {
+                        pr != null && pr.positionMs > NEXT_UP -> {
                             Text("Visto hasta ${fmtTime(pr.positionMs)}", color = Color.Gray, fontSize = 12.sp)
                             if (pr.durationMs > 0) LinearProgressIndicator(progress = { (pr.positionMs.toFloat() / pr.durationMs).coerceIn(0f, 1f) },
                                 modifier = Modifier.padding(top = 3.dp).fillMaxWidth(0.6f).height(3.dp), color = Accent, trackColor = Color(0xFF2C303A))
@@ -702,6 +709,8 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
                 IconButton({
                     scope.launch {
                         app.db.progress().put(Progress(e.url, 0, pr?.durationMs ?: 0, !watched, System.currentTimeMillis(), all[i].title, all[i].poster, key))
+                        // Si era el capítulo por el que se iba, "Continuar viendo" pasa al siguiente
+                        if (!watched && (pr?.positionMs ?: 0) > 0) putNextUp(app, all, i)
                     }
                 }, Modifier.size(40.dp).tvFocus()) {
                     Icon(if (watched) Icons.Default.VisibilityOff else Icons.Default.Visibility, if (watched) "Marcar no visto" else "Marcar visto",
@@ -746,6 +755,23 @@ private fun SeriesScreen(app: App, p: Playlist, s: Vod, prog: Map<String, Progre
         }
     }
     }
+}
+
+/** Al acabar un capítulo: deja el siguiente sin ver en "Continuar viendo". */
+private suspend fun putNextUp(app: App, list: List<PlayItem>, from: Int) {
+    if (list[from].seriesKey.isEmpty()) return
+    val dao = app.db.progress(); val now = System.currentTimeMillis()
+    for (i in from + 1 until list.size) {
+        val n = list[i]; val old = dao.get(n.url)
+        if (old?.watched == true) continue
+        dao.put(if (old != null && old.positionMs > 0) old.copy(updated = now) else Progress(n.url, NEXT_UP, 0, false, now, n.title, n.poster, n.seriesKey))
+        return
+    }
+}
+
+private suspend fun saveProgress(app: App, pr: Progress, list: List<PlayItem>, i: Int) {
+    app.db.progress().put(pr)
+    if (pr.watched) putNextUp(app, list, i)
 }
 
 /** Reproductor de pelis/episodios: controles propios, buffer ajustable, guarda la posición y pasa al siguiente episodio. */
@@ -817,7 +843,7 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
     fun advance(from: Int) {
         val done = progressOf(list[from], true)
         scope.launch {
-            app.db.progress().put(done)
+            saveProgress(app, done, list, from)
             if (index != from) return@launch
             if (from + 1 >= list.size) { close(); return@launch }
             val at = app.db.progress().get(list[from + 1].url)?.takeIf { !it.watched }?.positionMs ?: 0
@@ -899,23 +925,24 @@ fun VodPlayer(act: MainActivity, app: App, list: List<PlayItem>, start: Int, sta
         val stop: () -> Unit = {
             paused = true; player.playWhenReady = false
             // Se guarda ya: el sistema puede cerrar la app mientras está en segundo plano
-            toSave()?.let { pr -> kotlinx.coroutines.GlobalScope.launch { app.db.progress().put(pr) } }
+            val i = index
+            toSave()?.let { pr -> kotlinx.coroutines.GlobalScope.launch { saveProgress(app, pr, list, i) } }
         }
         act.stopPlayback = stop
         player.addListener(listener)
         load(index, startPos)
         if (!app.isTv) act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         onDispose {
-            val pr = toSave()
+            val pr = toSave(); val i = index
             @kotlin.OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-            kotlinx.coroutines.GlobalScope.launch { pr?.let { app.db.progress().put(it) } }
+            kotlinx.coroutines.GlobalScope.launch { pr?.let { saveProgress(app, it, list, i) } }
             player.removeListener(listener); player.release(); net.release()
             if (act.stopPlayback === stop) { act.playing = false; act.stopPlayback = null }
             if (!app.isTv) act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
     }
     // Guarda la posición cada 10 s
-    LaunchedEffect(index) { while (true) { delay(10_000); if (player.isPlaying) { tries = 0; toSave()?.let { app.db.progress().put(it) } } } }
+    LaunchedEffect(index) { while (true) { delay(10_000); if (player.isPlaying) { tries = 0; toSave()?.let { saveProgress(app, it, list, index) } } } }
     // Tiempo, duración y cargado
     LaunchedEffect(player) { while (true) { pos = player.currentPosition; dur = player.duration.coerceAtLeast(0); buffered = player.bufferedPosition; delay(500) } }
     // Los controles se ocultan a los 5 s (no en pausa)

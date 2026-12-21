@@ -29,6 +29,9 @@ val http: OkHttpClient = OkHttpClient.Builder()
 /** Para reproducir: si el servidor deja de enviar, se detecta antes y se reconecta. */
 val playHttp: OkHttpClient = http.newBuilder().connectTimeout(15, TimeUnit.SECONDS).readTimeout(25, TimeUnit.SECONDS).build()
 
+/** Programa de la guía (horas en segundos). */
+data class Program(val start: Long, val stop: Long, val title: String)
+
 data class AccountInfo(
     val status: String, val expDate: Long, val maxConnections: String,
     val activeConnections: String, val created: Long, val isTrial: Boolean
@@ -362,6 +365,33 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
             }
         }
         SeriesData(info, eps.sortedWith(compareBy({ it.season }, { it.num })))
+    }
+
+    private val liveRx = Regex("""^(https?://[^/]+)/(?:live/)?([^/]+)/([^/]+)/(\d+)(?:\.\w+)?$""", RegexOption.IGNORE_CASE)
+    private class EpgEntry(val list: List<Program>, val at: Long)
+    private val epgMap = java.util.concurrent.ConcurrentHashMap<String, EpgEntry>()
+    fun epgCached(url: String): List<Program> = epgMap[url]?.list ?: emptyList()
+
+    /** Programas de ahora y siguientes de un canal (Xtream). Vacío si el proveedor no da guía; nunca falla. */
+    suspend fun epg(url: String): List<Program> = withContext(Dispatchers.IO) {
+        val now = System.currentTimeMillis() / 1000
+        // Se repite cuando se acaba lo que hay; si vino vacío, no se insiste en un buen rato
+        epgMap[url]?.let { e -> if (now - e.at < 60 || (if (e.list.isEmpty()) now - e.at < 1800 else e.list.last().start > now)) return@withContext e.list }
+        val (host, user, pass, id) = liveRx.find(url)?.destructured ?: return@withContext emptyList()
+        val list = try {
+            val a = JSONObject(getText("$host/player_api.php?username=${enc(Uri.decode(user))}&password=${enc(Uri.decode(pass))}&action=get_short_epg&stream_id=$id&limit=6", quick))
+                .optJSONArray("epg_listings") ?: JSONArray()
+            (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i) ?: return@mapNotNull null
+                val s = o.optString("start_timestamp").toLongOrNull() ?: return@mapNotNull null
+                val e = o.optString("stop_timestamp").toLongOrNull() ?: return@mapNotNull null
+                val raw = o.optString("title")
+                val t = runCatching { String(android.util.Base64.decode(raw, android.util.Base64.DEFAULT), Charsets.UTF_8) }.getOrDefault(raw).trim()
+                Program(s, e, t).takeIf { t.isNotBlank() && e > s && e > now }
+            }.sortedBy { it.start }
+        } catch (e: CancellationException) { throw e } catch (e: Throwable) { emptyList() }
+        epgMap[url] = EpgEntry(list, now)
+        list
     }
 
     private fun attr(line: String, key: String): String? {

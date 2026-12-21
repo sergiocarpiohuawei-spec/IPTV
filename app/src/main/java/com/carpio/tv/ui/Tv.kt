@@ -116,6 +116,7 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
             Modifier.align(Alignment.TopStart).fillMaxWidth().background(Color(0xAA000000)).padding(24.dp)
         ) {
             Text(ctl.current?.name ?: "", color = Color.White, fontSize = 28.sp)
+            EpgInfo(ctl.current?.url, Modifier.padding(vertical = 6.dp), 18.sp)
             Text(
                 "▲▼ cambiar canal   ◀▶ elegir botón   OK pulsar   ATRÁS salir",
                 color = Color.LightGray, fontSize = 16.sp
