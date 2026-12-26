@@ -23,6 +23,9 @@ class Prefs(c: Context) {
     /** Retraso (ms) aplicado a la radio para cuadrarla con la imagen (uno por emisora: cada una lleva su propio retardo). */
     fun radioDelay(url: String): Int = sp.getInt("radioDelay:$url", if (url == DEFAULT_RADIO) sp.getInt("radioDelay", 0) else 0)
     fun setRadioDelay(url: String, ms: Int) = sp.edit().putInt("radioDelay:$url", ms).apply()
+    /** Cuándo se descargó bien cada sección por última vez (0 = nunca). */
+    fun downloadedAt(key: String): Long = sp.getLong("bajada:$key", 0)
+    fun setDownloadedAt(key: String, t: Long) = sp.edit().putLong("bajada:$key", t).apply()
     companion object {
         const val DEFAULT_RADIO = "https://atres-live.ondacero.es/live/ondacero/bitrate_1.m3u8"
         /** Emisoras disponibles como audio alternativo. */

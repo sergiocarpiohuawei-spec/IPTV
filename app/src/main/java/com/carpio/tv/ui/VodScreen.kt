@@ -351,9 +351,9 @@ fun VodScreen(act: MainActivity, app: App, id: Long, kind: String, back: () -> U
             // Rejilla de carátulas: 10 por fila en la tele
             LazyVerticalGrid(
                 state = gridState,
-                // Móvil: siempre 3 en vertical (aunque tenga la pantalla ampliada); en horizontal, según el ancho
+                // Móvil: siempre 3 en vertical (aunque tenga la pantalla ampliada); tablet: 5; en horizontal, según el ancho
                 columns = if (app.isTv) GridCells.Fixed(10) else androidx.compose.ui.platform.LocalConfiguration.current.let { c ->
-                    GridCells.Fixed(if (c.screenWidthDp > c.screenHeightDp) maxOf(5, c.screenWidthDp / 125) else 3) },
+                    GridCells.Fixed(if (c.screenWidthDp > c.screenHeightDp) maxOf(5, c.screenWidthDp / 125) else if (app.isTablet) 5 else 3) },
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = (if (app.isTv) 24.dp else 8.dp).let { e -> PaddingValues(start = e, end = e, bottom = e, top = padTop + e) },
                 horizontalArrangement = Arrangement.spacedBy(if (app.isTv) 16.dp else 8.dp),

@@ -1,8 +1,13 @@
 {
-  "versionCode": 90,
-  "versionName": "1.55",
-  "notes": "Al volver atrás, las listas aparecen al momento, también en aparatos lentos y mientras se guardan los canales. Si sales de una lista mientras se está guardando, termina igualmente y no hay que esperar otra vez al volver a entrar.",
+  "versionCode": 91,
+  "versionName": "1.56",
+  "notes": "Más rápida: usa la lista guardada y la actualiza una vez al día (el botón Actualizar la baja en cualquier momento), y al actualizar guarda solo lo que ha cambiado. En tablets: 5 carátulas por fila en vertical y carátulas que ocupan menos memoria.",
   "history": [
+    {
+      "code": 91,
+      "name": "1.56",
+      "notes": "Más rápida: usa la lista guardada y la actualiza una vez al día (el botón Actualizar la baja en cualquier momento), y al actualizar guarda solo lo que ha cambiado. En tablets: 5 carátulas por fila en vertical y carátulas que ocupan menos memoria."
+    },
     {
       "code": 90,
       "name": "1.55",

@@ -135,7 +135,10 @@ interface PlaylistDao {
 
 @Dao
 interface ChannelDao {
-    @Insert suspend fun insertAll(list: List<Channel>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(list: List<Channel>)
+    @Query("SELECT id, idx FROM Channel WHERE playlistId=:pid") suspend fun places(pid: Long): List<Place>
+    @Query("SELECT * FROM Channel WHERE id IN (:ids)") suspend fun byIds(ids: List<Long>): List<Channel>
+    @Query("DELETE FROM Channel WHERE id IN (:ids)") suspend fun deleteIds(ids: List<Long>)
     @Query("DELETE FROM Channel WHERE playlistId=:pid") suspend fun clear(pid: Long)
     @Query("SELECT COUNT(*) FROM Channel WHERE playlistId=:pid") suspend fun count(pid: Long): Int
     @Query("SELECT groupName, COUNT(*) AS count FROM Channel WHERE playlistId=:pid GROUP BY groupName ORDER BY MIN(idx)")
@@ -153,7 +156,10 @@ interface ChannelDao {
 
 @Dao
 interface VodDao {
-    @Insert suspend fun insertAll(list: List<Vod>)
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun put(list: List<Vod>)
+    @Query("SELECT id, idx FROM Vod WHERE playlistId=:pid AND kind IN (:kinds)") suspend fun places(pid: Long, kinds: List<String>): List<Place>
+    @Query("SELECT * FROM Vod WHERE id IN (:ids)") suspend fun byIds(ids: List<Long>): List<Vod>
+    @Query("DELETE FROM Vod WHERE id IN (:ids)") suspend fun deleteIds(ids: List<Long>)
     @Query("DELETE FROM Vod WHERE playlistId=:pid AND kind IN (:kinds)") suspend fun clear(pid: Long, kinds: List<String>)
     @Query("SELECT * FROM Vod WHERE playlistId=:pid AND kind=:kind AND url=:url LIMIT 1") suspend fun byUrl(pid: Long, kind: String, url: String): Vod?
     @Query("SELECT COUNT(*) FROM Vod WHERE playlistId=:pid AND kind=:kind") suspend fun count(pid: Long, kind: String): Int
@@ -189,6 +195,9 @@ interface VodDao {
     @Query("SELECT url, added FROM Vod WHERE playlistId=:pid AND kind IN ('movie','episode')")
     suspend fun addedMap(pid: Long): List<UrlAdded>
 }
+
+/** Identificador y posición en la lista de algo ya guardado. */
+data class Place(val id: Long, val idx: Int)
 
 data class UrlAdded(val url: String, val added: Long)
 

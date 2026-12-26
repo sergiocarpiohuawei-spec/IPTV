@@ -14,9 +14,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class App : Application() {
+class App : Application(), coil.ImageLoaderFactory {
     val db by lazy { AppDb.get(this) }
-    val repo by lazy { Repo(db, cacheDir) }
+    val repo by lazy { Repo(db, cacheDir, prefs) }
     /** Listas siempre a mano: la pantalla principal las enseña al instante aunque se estén guardando canales. */
     val lists: StateFlow<List<Playlist>?> by lazy { db.playlists().all().stateIn(scope, SharingStarted.Eagerly, null) }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -34,6 +34,11 @@ class App : Application() {
         }
     }
     val prefs by lazy { Prefs(this) }
+    val isTablet by lazy { !isTv && resources.configuration.smallestScreenWidthDp >= 600 }
+    /** Tablets: carátulas con la mitad de memoria y sin cargar tantas a la vez. En el resto, como siempre. */
+    override fun newImageLoader(): coil.ImageLoader = coil.ImageLoader.Builder(this).apply {
+        if (isTablet) { allowHardware(false); allowRgb565(true); bitmapFactoryMaxParallelism(2) }
+    }.build()
     /** true en Fire TV / Android TV */
     val isTv by lazy {
         getSystemService(android.app.UiModeManager::class.java).currentModeType ==

@@ -40,9 +40,9 @@ data class AccountInfo(
     val activeConnections: String, val created: Long, val isTrial: Boolean
 )
 
-private const val FRESH_MS = 15 * 60_000L
+private const val FRESH_MS = 24 * 3_600_000L
 
-class Repo(private val db: AppDb, private val cacheDir: File) {
+class Repo(private val db: AppDb, private val cacheDir: File, private val prefs: Prefs) {
 
     /** Si es una URL M3U de un servidor Xtream (get.php?username=..&password=..) devuelve servidor/usuario/clave. */
     fun detectXtream(url: String): Triple<String, String, String>? = runCatching {
@@ -87,10 +87,17 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
         throw last!!
     }
 
-    /** Última descarga correcta de cada sección en esta sesión: al volver a entrar enseguida no se baja todo otra vez. */
-    private val fresh = java.util.concurrent.ConcurrentHashMap<String, Long>()
-    private fun freshKey(p: Playlist, what: String) = listOf(what, p.id, p.type, p.url, p.server, p.username, p.password, p.streamFormat).joinToString("|")
-    private fun isFresh(key: String) = fresh[key]?.let { android.os.SystemClock.elapsedRealtime() - it < FRESH_MS } == true
+    /** Clave de una sección de la lista. Cambia si se editan sus datos; no guarda ni usuario ni contraseña a la vista. */
+    private fun freshKey(p: Playlist, what: String) = "$what:${p.id}:" + Integer.toHexString(
+        listOf(p.type, p.url, p.server, p.username, p.password, p.streamFormat).joinToString("|").hashCode())
+    /** Se usa lo guardado durante un día; el botón Actualizar baja la lista en cualquier momento. */
+    private fun isFresh(key: String) = System.currentTimeMillis() - prefs.downloadedAt(key) in 0 until FRESH_MS
+    private fun markFresh(key: String) = prefs.setDownloadedAt(key, System.currentTimeMillis())
+
+    private suspend fun channelSync(pid: Long): Sync<Channel> = db.channels().let { d ->
+        Sync(d.places(pid).associate { it.id to it.idx }, { it.id }, { c, i -> c.copy(idx = i) }, d::byIds, d::put, d::deleteIds) }
+    private suspend fun vodSync(pid: Long, vararg kinds: String): Sync<Vod> = db.vod().let { d ->
+        Sync(d.places(pid, kinds.toList()).associate { it.id to it.idx }, { it.id }, { v, i -> v.copy(idx = i) }, d::byIds, d::put, d::deleteIds) }
 
     /**
      * Identificador fijo a partir del enlace: al actualizar la lista cada canal conserva el suyo,
@@ -137,7 +144,7 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
             if (!force && isFresh(key) && db.channels().count(p.id) > 0) return@withLock
             val done: suspend () -> Unit = {
                 db.playlists().setUpdated(p.id, System.currentTimeMillis())
-                fresh[key] = android.os.SystemClock.elapsedRealtime()
+                markFresh(key)
             }
             if (p.type == "XTREAM") refreshXtream(p, done) else refreshM3u(p, done)
         }
@@ -159,12 +166,13 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
         }.sortedWith(compareBy({ order[it.cat] ?: Int.MAX_VALUE }, { it.num }))
         val seen = HashSet<Long>()
         save(done) {
-            db.channels().clear(p.id)
-            rows.asSequence().mapIndexed { i, o ->
+            val sync = channelSync(p.id)
+            for (o in rows) {
                 val url = "$b/live/${p.username}/${p.password}/${o.id}.${p.streamFormat}"
-                Channel(id = stableId("${p.id}|$url", seen), playlistId = p.id, groupName = names[o.cat] ?: "Sin categoría", name = o.name,
-                    logo = o.img.ifBlank { null }, url = url, idx = i)
-            }.chunked(2000).forEach { db.channels().insertAll(it) }
+                sync.add(Channel(id = stableId("${p.id}|$url", seen), playlistId = p.id, groupName = names[o.cat] ?: "Sin categoría", name = o.name,
+                    logo = o.img.ifBlank { null }, url = url, idx = 0))
+            }
+            sync.finish()
         }
     }
 
@@ -185,18 +193,15 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
     }
 
     private suspend fun importM3u(p: Playlist, file: File, charset: java.nio.charset.Charset) {
-        val chDao = db.channels(); val vodDao = db.vod()
         // Lista con cuenta cuyo catálogo ya se ha bajado por la API (más completo): no se pisa con el de la M3U
-        val keepVod = xtreamOf(p) != null && fresh.containsKey(freshKey(p, "movie"))
+        val keepVod = xtreamOf(p) != null && prefs.downloadedAt(freshKey(p, "movie")) > 0
         // Fecha de alta: lo ya visto conserva su fecha; lo nuevo, ahora (salvo la primera importación)
-        val known = if (keepVod) emptyMap() else vodDao.addedMap(p.id).associate { it.url to it.added }
+        val known = if (keepVod) emptyMap() else db.vod().addedMap(p.id).associate { it.url to it.added }
         val now = System.currentTimeMillis() / 1000
         fun addedFor(u: String) = known[u] ?: if (known.isEmpty()) 0L else now
-        val chs = ArrayList<Channel>(2000); val vods = ArrayList<Vod>(2000)
+        val chs = channelSync(p.id); val vods = if (keepVod) null else vodSync(p.id, "movie", "episode")
         val chSeen = HashSet<Long>(); val vodSeen = HashSet<Long>()
         var idx = 0; var vidx = 0
-        chDao.clear(p.id)
-        if (!keepVod) vodDao.clear(p.id, listOf("movie", "episode"))
         file.inputStream().reader(charset).buffered().use { reader ->
             var name: String? = null; var logo: String? = null; var group: String? = null; var extGrp: String? = null
             while (true) {
@@ -213,14 +218,13 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
                         val img = logo?.ifBlank { null }
                         val kind = vodKind(line)
                         if (kind == null) {
-                            chs += Channel(id = stableId("${p.id}|$line", chSeen), playlistId = p.id, groupName = grp, name = nm, logo = img, url = line, idx = idx++)
-                            if (chs.size >= 2000) { chDao.insertAll(chs.toList()); chs.clear() }
+                            chs.add(Channel(id = stableId("${p.id}|$line", chSeen), playlistId = p.id, groupName = grp, name = nm, logo = img, url = line, idx = 0))
+                            idx++
                         } else {
-                            if (!keepVod) {
+                            if (vods != null) {
                                 val ep = if (kind == "episode") parseEpisode(nm) else null
-                                vods += Vod(id = stableId("${p.id}|$kind|$line", vodSeen), playlistId = p.id, kind = kind, category = grp, name = nm, poster = img,
-                                    url = line, series = ep?.first ?: "", season = ep?.second ?: 0, episode = ep?.third ?: 0, idx = vidx, added = addedFor(line))
-                                if (vods.size >= 2000) { vodDao.insertAll(vods.toList()); vods.clear() }
+                                vods.add(Vod(id = stableId("${p.id}|$kind|$line", vodSeen), playlistId = p.id, kind = kind, category = grp, name = nm, poster = img,
+                                    url = line, series = ep?.first ?: "", season = ep?.second ?: 0, episode = ep?.third ?: 0, idx = 0, added = addedFor(line)))
                             }
                             vidx++
                         }
@@ -231,8 +235,7 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
         }
         // Respuesta vacía o página de error: al fallar aquí se deshace todo y se conserva la lista anterior
         if (idx == 0 && vidx == 0) error("el servidor no devolvió ningún canal")
-        if (chs.isNotEmpty()) chDao.insertAll(chs)
-        if (vods.isNotEmpty()) vodDao.insertAll(vods)
+        chs.finish(); vods?.finish()
     }
 
     /** Categorías de la API: (id -> nombre, id -> orden). */
@@ -265,7 +268,7 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
         lock(key).withLock {
             if (!force && isFresh(key) && db.vod().count(p0.id, kind) > 0) return@withLock
             // Hasta 10 intentos: los servidores a veces fallan o devuelven la lista vacía
-            retrying(10, onAttempt, { minOf(1500L * it, 8000L) }) { loadVod(p0, p, kind) { fresh[key] = android.os.SystemClock.elapsedRealtime() } }
+            retrying(10, onAttempt, { minOf(1500L * it, 8000L) }) { loadVod(p0, p, kind) { markFresh(key) } }
         }
         true
     }
@@ -316,16 +319,17 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
             .sortedWith(compareBy({ order[it.cat] ?: Int.MAX_VALUE }, { it.num }))
         if (rows.isEmpty()) error("El servidor devolvió la lista vacía")
         val seen = HashSet<Long>()
-        val out = rows.mapIndexed { i, o ->
+        val out = rows.map { o ->
             val cat = catNames[o.cat] ?: "Sin categoría"
             val url = if (kind == "movie") "$b/movie/${p.username}/${p.password}/${o.id}.${o.ext}" else o.id
             Vod(id = stableId("${p0.id}|$kind|$url", seen), playlistId = p0.id, kind = kind, category = cat, name = o.name, poster = o.img.ifBlank { null },
-                url = url, year = o.year, idx = i, added = o.added)
+                url = url, year = o.year, idx = 0, added = o.added)
         }
-        // Borrar e insertar de una vez: la pantalla nunca ve la lista vacía a medias
+        // Todo de una vez: la pantalla nunca ve la lista a medias
         save(done) {
-            db.vod().clear(p0.id, listOf(kind))
-            out.chunked(2000).forEach { db.vod().insertAll(it) }
+            val sync = vodSync(p0.id, kind)
+            out.forEach { sync.add(it) }
+            sync.finish()
         }
     }
 
