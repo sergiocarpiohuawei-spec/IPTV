@@ -1,8 +1,13 @@
 {
-  "versionCode": 89,
-  "versionName": "1.54",
-  "notes": "Pasar listas también a una tablet u otro móvil: en el icono de enviar listas, «Recibir listas en este aparato». Ahora se copian también los canales fijos, a la tele y a los demás. Para enviarlos y recibirlos, los dos aparatos deben tener esta versión.",
+  "versionCode": 90,
+  "versionName": "1.55",
+  "notes": "Al volver atrás, las listas aparecen al momento, también en aparatos lentos y mientras se guardan los canales. Si sales de una lista mientras se está guardando, termina igualmente y no hay que esperar otra vez al volver a entrar.",
   "history": [
+    {
+      "code": 90,
+      "name": "1.55",
+      "notes": "Al volver atrás, las listas aparecen al momento, también en aparatos lentos y mientras se guardan los canales. Si sales de una lista mientras se está guardando, termina igualmente y no hay que esperar otra vez al volver a entrar."
+    },
     {
       "code": 89,
       "name": "1.54",

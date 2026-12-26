@@ -4,8 +4,11 @@ import androidx.room.withTransaction
 import android.net.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
@@ -130,13 +133,24 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
     /** Descarga la lista y la guarda en la base de datos. Sin [force], si se acaba de actualizar no la vuelve a bajar. */
     suspend fun refresh(p: Playlist, force: Boolean = false): Unit = withContext(Dispatchers.IO) {
         val key = freshKey(p, "live")
-        if (!force && isFresh(key) && db.channels().count(p.id) > 0) return@withContext
-        if (p.type == "XTREAM") refreshXtream(p) else refreshM3u(p)
-        db.playlists().setUpdated(p.id, System.currentTimeMillis())
-        fresh[key] = android.os.SystemClock.elapsedRealtime()
+        lock(key).withLock {
+            if (!force && isFresh(key) && db.channels().count(p.id) > 0) return@withLock
+            val done: suspend () -> Unit = {
+                db.playlists().setUpdated(p.id, System.currentTimeMillis())
+                fresh[key] = android.os.SystemClock.elapsedRealtime()
+            }
+            if (p.type == "XTREAM") refreshXtream(p, done) else refreshM3u(p, done)
+        }
     }
 
-    private suspend fun refreshXtream(p: Playlist) {
+    /** Una sola actualización a la vez por sección: si se vuelve a entrar mientras guarda, se espera a esa y no se baja otra. */
+    private val locks = java.util.concurrent.ConcurrentHashMap<String, Mutex>()
+    private fun lock(key: String) = locks.getOrPut(key) { Mutex() }
+
+    /** Guardar lo ya descargado termina siempre, aunque se salga de la pantalla (si no, habría que empezar de cero). */
+    private suspend fun save(done: suspend () -> Unit, block: suspend () -> Unit) = withContext(NonCancellable) { db.withTransaction { block() }; done() }
+
+    private suspend fun refreshXtream(p: Playlist, done: suspend () -> Unit) {
         val b = base(p)
         val auth = "username=${enc(p.username)}&password=${enc(p.password)}"
         val (names, order) = retrying(3, wait = { 1500L * it }) { categories("$b/player_api.php?$auth&action=get_live_categories") }
@@ -144,7 +158,7 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
             fetch("$b/player_api.php?$auth&action=get_live_streams") { readRows(it) }.also { if (it.isEmpty()) error("el servidor devolvió la lista vacía") }
         }.sortedWith(compareBy({ order[it.cat] ?: Int.MAX_VALUE }, { it.num }))
         val seen = HashSet<Long>()
-        db.withTransaction {
+        save(done) {
             db.channels().clear(p.id)
             rows.asSequence().mapIndexed { i, o ->
                 val url = "$b/live/${p.username}/${p.password}/${o.id}.${p.streamFormat}"
@@ -154,7 +168,7 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
         }
     }
 
-    private suspend fun refreshM3u(p: Playlist) {
+    private suspend fun refreshM3u(p: Playlist, done: suspend () -> Unit) {
         cacheDir.listFiles { f -> f.name.startsWith("lista_") && System.currentTimeMillis() - f.lastModified() > 3_600_000 }?.forEach { it.delete() }
         // Primero se baja entera a un archivo temporal; la base de datos solo se toca cuando ya está completa
         val tmp = File.createTempFile("lista_", ".tmp", cacheDir)
@@ -166,11 +180,11 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
                     body.contentType()?.charset() ?: Charsets.UTF_8
                 }
             }
-            importM3u(p, tmp, charset)
+            save(done) { importM3u(p, tmp, charset) }
         } finally { tmp.delete() }
     }
 
-    private suspend fun importM3u(p: Playlist, file: File, charset: java.nio.charset.Charset) = db.withTransaction {
+    private suspend fun importM3u(p: Playlist, file: File, charset: java.nio.charset.Charset) {
         val chDao = db.channels(); val vodDao = db.vod()
         // Lista con cuenta cuyo catálogo ya se ha bajado por la API (más completo): no se pisa con el de la M3U
         val keepVod = xtreamOf(p) != null && fresh.containsKey(freshKey(p, "movie"))
@@ -248,10 +262,11 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
     suspend fun refreshVod(p0: Playlist, kind: String, force: Boolean = false, onAttempt: (Int) -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
         val p = xtreamOf(p0) ?: return@withContext false
         val key = freshKey(p0, kind)
-        if (!force && isFresh(key) && db.vod().count(p0.id, kind) > 0) return@withContext true
-        // Hasta 10 intentos: los servidores a veces fallan o devuelven la lista vacía
-        retrying(10, onAttempt, { minOf(1500L * it, 8000L) }) { loadVod(p0, p, kind) }
-        fresh[key] = android.os.SystemClock.elapsedRealtime()
+        lock(key).withLock {
+            if (!force && isFresh(key) && db.vod().count(p0.id, kind) > 0) return@withLock
+            // Hasta 10 intentos: los servidores a veces fallan o devuelven la lista vacía
+            retrying(10, onAttempt, { minOf(1500L * it, 8000L) }) { loadVod(p0, p, kind) { fresh[key] = android.os.SystemClock.elapsedRealtime() } }
+        }
         true
     }
 
@@ -292,7 +307,7 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
         return rows
     }
 
-    private suspend fun loadVod(p0: Playlist, p: Playlist, kind: String) {
+    private suspend fun loadVod(p0: Playlist, p: Playlist, kind: String, done: suspend () -> Unit) {
         val b = base(p)
         val auth = "username=${enc(p.username)}&password=${enc(p.password)}"
         val (catAction, listAction) = if (kind == "movie") "get_vod_categories" to "get_vod_streams" else "get_series_categories" to "get_series"
@@ -308,7 +323,7 @@ class Repo(private val db: AppDb, private val cacheDir: File) {
                 url = url, year = o.year, idx = i, added = o.added)
         }
         // Borrar e insertar de una vez: la pantalla nunca ve la lista vacía a medias
-        db.withTransaction {
+        save(done) {
             db.vod().clear(p0.id, listOf(kind))
             out.chunked(2000).forEach { db.vod().insertAll(it) }
         }

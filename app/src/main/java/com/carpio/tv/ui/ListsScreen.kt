@@ -29,7 +29,7 @@ fun fmtDate(ms: Long, withTime: Boolean = true): String =
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun ListsScreen(app: App, go: (Screen) -> Unit) {
-    val lists by app.db.playlists().all().collectAsState(initial = null)
+    val lists by app.lists.collectAsState()
     var toDelete by remember { mutableStateOf<Playlist?>(null) }
     var sendingLists by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }

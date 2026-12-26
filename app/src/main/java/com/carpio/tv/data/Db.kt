@@ -224,7 +224,9 @@ abstract class AppDb : RoomDatabase() {
     companion object {
         @Volatile private var inst: AppDb? = null
         fun get(c: Context) = inst ?: synchronized(this) {
-            inst ?: Room.databaseBuilder(c, AppDb::class.java, "carpiotv.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build().also { inst = it }
+            inst ?: Room.databaseBuilder(c, AppDb::class.java, "carpiotv.db").addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                // Leer mientras se escribe, también en teles con poca memoria (Android lo quita ahí por defecto)
+                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING).build().also { inst = it }
         }
     }
 }
