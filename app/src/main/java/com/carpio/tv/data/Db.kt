@@ -204,6 +204,7 @@ interface ProgressDao {
 
 @Dao
 interface PinnedDao {
+    @Query("SELECT * FROM Pinned WHERE playlistId=:pid ORDER BY pos") suspend fun allOnce(pid: Long): List<Pinned>
     @Query("SELECT * FROM Pinned WHERE playlistId=:pid ORDER BY pos") fun all(pid: Long): Flow<List<Pinned>>
     @Query("SELECT COALESCE(MAX(pos), 0) + 1 FROM Pinned WHERE playlistId=:pid") suspend fun nextPos(pid: Long): Int
     @Insert suspend fun insert(p: Pinned)

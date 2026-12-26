@@ -1,8 +1,13 @@
 {
-  "versionCode": 88,
-  "versionName": "1.53",
-  "notes": "Ahora también se puede instalar en móviles y tablets con Android 8. En los demás aparatos no cambia nada.",
+  "versionCode": 89,
+  "versionName": "1.54",
+  "notes": "Pasar listas también a una tablet u otro móvil: en el icono de enviar listas, «Recibir listas en este aparato». Ahora se copian también los canales fijos, a la tele y a los demás. Para enviarlos y recibirlos, los dos aparatos deben tener esta versión.",
   "history": [
+    {
+      "code": 89,
+      "name": "1.54",
+      "notes": "Pasar listas también a una tablet u otro móvil: en el icono de enviar listas, «Recibir listas en este aparato». Ahora se copian también los canales fijos, a la tele y a los demás. Para enviarlos y recibirlos, los dos aparatos deben tener esta versión."
+    },
     {
       "code": 88,
       "name": "1.53",

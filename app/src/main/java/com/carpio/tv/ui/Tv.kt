@@ -156,9 +156,58 @@ fun TvPlayer(ctl: PlayerController, onBuffer: (Int) -> Unit = {}) {
     }
 }
 
-/** Móvil: busca un CarpioTV en la wifi y le envía todas las listas. */
+/** Móvil o tablet: espera a que otro aparato le envíe sus listas. Solo escucha mientras esta ventana está abierta. */
+@Composable
+private fun ReceiveListsDialog(onClose: () -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val view = androidx.compose.ui.platform.LocalView.current
+    var msg by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) {
+        val db = (ctx.applicationContext as com.carpio.tv.App).db
+        val srv = ReceiverServer(ctx.applicationContext, onlyLists = true) { cmd, body ->
+            if (cmd == "lists") scope.launch {
+                runCatching { importLists(db, body) }
+                    .onSuccess { r -> msg = if (r.lists + r.favs + r.pins == 0) "Recibido. Ya lo tenías todo, no había nada nuevo." else "Recibido. Listas nuevas: ${r.lists}${r.extras}." }
+                    .onFailure { msg = "Han llegado datos, pero no se han podido guardar: ${it.message}" }
+            }
+        }
+        failed = runCatching { srv.start() }.isFailure
+        // Sin apagar la pantalla mientras se espera
+        val before = view.keepScreenOn; view.keepScreenOn = true
+        onDispose { view.keepScreenOn = before; srv.stop() }
+    }
+    AlertDialog(
+        onDismissRequest = {},   // un toque fuera no corta la espera: se cierra con el botón
+        title = { Text("Recibir listas") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val m = msg
+                when {
+                    failed -> Text("No se puede recibir ahora mismo. Cierra la app del todo, ábrela y prueba otra vez.", color = Accent)
+                    m != null -> Text(m, color = Color.White)
+                    else -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp, color = Accent)
+                            Text("  Esperando las listas…", color = Color.White)
+                        }
+                        Text("En el otro móvil, con la misma wifi: abre CarpioTV, pulsa el icono de enviar listas y elige «CarpioTV ${android.os.Build.MODEL}».",
+                            style = MaterialTheme.typography.bodySmall)
+                        Text("Si no aparece, escribe allí esta IP: ${localIp(ctx) ?: "sin wifi"}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text(if (msg != null) "Listo" else "Cancelar") } }
+    )
+}
+
+/** Móvil: busca un CarpioTV en la wifi (tele, tablet u otro móvil) y le envía todas las listas; o pasa a recibirlas. */
 @Composable
 fun SendListsDialog(lists: List<Playlist>, onClose: () -> Unit) {
+    var receive by remember { mutableStateOf(false) }
+    if (receive) { ReceiveListsDialog(onClose); return }
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val targets = remember { mutableStateListOf<CastTarget.Carpio>() }
@@ -174,20 +223,22 @@ fun SendListsDialog(lists: List<Playlist>, onClose: () -> Unit) {
         scope.launch {
             val db = (ctx.applicationContext as com.carpio.tv.App).db
             msg = runCatching { sendLists(t, lists, db) }
-                .fold({ f -> "Enviadas ${lists.size} listas" + (if (f > 0) " y $f favoritas" else "") + " a ${t.name}" }, { "Error: ${it.message}" })
+                .fold({ r -> "Enviado a ${t.name}. Listas: ${r.lists}${r.extras}." }, { "Error: ${it.message}" })
             busy = false
         }
     }
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text("Enviar listas a la TV") },
+        title = { Text("Pasar listas a otro aparato") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("Abre CarpioTV en la tele (misma wifi). Se copian las ${lists.size} listas con sus contraseñas y tus pelis y series favoritas.",
+                OutlinedButton({ receive = true }, Modifier.fillMaxWidth(), enabled = !busy, colors = whiteBtn()) { Text("Recibir listas en este aparato") }
+                if (lists.isEmpty()) Text("Aquí todavía no hay listas para enviar.", color = Color.Gray)
+                else Text("Para enviar: abre CarpioTV en la tele, o pulsa «Recibir listas» en la tablet o el otro móvil (misma wifi). Se copian tus listas con sus contraseñas, las favoritas y los canales fijos.",
                     style = MaterialTheme.typography.bodySmall)
-                if (busy) CircularProgressIndicator(Modifier.size(24.dp))
+                if (lists.isEmpty()) {} else if (busy) CircularProgressIndicator(Modifier.size(24.dp))
                 else {
-                    if (targets.isEmpty()) Text("Buscando teles con CarpioTV…", color = Color.Gray)
+                    if (targets.isEmpty()) Text("Buscando aparatos con CarpioTV…", color = Color.Gray)
                     targets.forEach { t ->
                         ListItem(headlineContent = { Text(t.name) },
                             leadingContent = { Icon(Icons.Default.Tv, null, tint = Accent) },
@@ -195,8 +246,8 @@ fun SendListsDialog(lists: List<Playlist>, onClose: () -> Unit) {
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         OutlinedTextField(ip, { ip = it }, singleLine = true,
-                            placeholder = { Text("IP de la tele") }, modifier = Modifier.weight(1f))
-                        TextButton({ send(CastTarget.Carpio("TV ${ip.trim()}", ip.trim(), RECEIVER_PORT)) },
+                            placeholder = { Text("IP del otro aparato") }, modifier = Modifier.weight(1f))
+                        TextButton({ send(CastTarget.Carpio(ip.trim(), ip.trim(), RECEIVER_PORT)) },
                             enabled = ip.isNotBlank()) { Text("Enviar") }
                     }
                 }

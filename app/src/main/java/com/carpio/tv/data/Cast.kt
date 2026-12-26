@@ -35,8 +35,11 @@ private val castHttp = http.newBuilder().connectTimeout(5, TimeUnit.SECONDS).rea
 
 // ---------- Receptor (Fire TV) ----------
 
-/** Servidor HTTP mínimo: POST /play {"url","name"}  ·  POST /stop */
-class ReceiverServer(private val ctx: Context, private val onCommand: (String, String) -> Unit) {
+/**
+ * Servidor HTTP mínimo: POST /play {"url","name"}  ·  POST /stop  ·  POST /lists
+ * [onlyLists]: móvil o tablet esperando listas; no acepta que le manden canales.
+ */
+class ReceiverServer(private val ctx: Context, private val onlyLists: Boolean = false, private val onCommand: (String, String) -> Unit) {
     private var server: ServerSocket? = null
     private var reg: NsdManager.RegistrationListener? = null
     private val main = Handler(Looper.getMainLooper())
@@ -70,12 +73,13 @@ class ReceiverServer(private val ctx: Context, private val onCommand: (String, S
                     val bytes = ByteArray(len).also { var r = 0; while (r < len) { val n = inp.read(it, r, len - r); if (n < 0) break; r += n } }
                     val body = String(bytes, Charsets.UTF_8)
                     val path = first.split(" ").getOrNull(1) ?: ""
-                    when {
+                    val ok = !onlyLists || path.startsWith("/lists")
+                    if (ok) when {
                         path.startsWith("/play") -> body.let { b -> main.post { onCommand("play", b) } }
                         path.startsWith("/lists") -> body.let { b -> main.post { onCommand("lists", b) } }
                         path.startsWith("/stop") -> main.post { onCommand("stop", "") }
                     }
-                    s.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK".toByteArray())
+                    s.getOutputStream().write("HTTP/1.1 ${if (ok) "200 OK" else "404 Not Found"}\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK".toByteArray())
                 }
                 runCatching { s.close() }
             }
@@ -245,31 +249,42 @@ private fun soap(ctrl: String, action: String, args: String, check: Boolean = fa
     castHttp.newCall(req).execute().use { if (check && !it.isSuccessful) error("La TV respondió ${it.code} a $action") }
 }
 
+/** Lo que acompaña a las listas al pasarlas de un aparato a otro. */
+data class ListsCount(val lists: Int, val favs: Int, val pins: Int) {
+    /** ", con 3 favoritas y 5 canales fijos" (solo lo que haya). */
+    val extras: String get() = listOfNotNull(
+        if (favs > 0) "$favs " + (if (favs == 1) "favorita" else "favoritas") else null,
+        if (pins > 0) "$pins " + (if (pins == 1) "canal fijo" else "canales fijos") else null,
+    ).let { if (it.isEmpty()) "" else it.joinToString(" y ", ", con ") }
+}
+
 /** Envía todas las listas (con sus credenciales) a un CarpioTV receptor de la misma wifi. */
-suspend fun sendLists(t: CastTarget.Carpio, lists: List<Playlist>, db: AppDb? = null): Int = withContext(Dispatchers.IO) {
+suspend fun sendLists(t: CastTarget.Carpio, lists: List<Playlist>, db: AppDb): ListsCount = withContext(Dispatchers.IO) {
     val arr = org.json.JSONArray()
-    var nFav = 0
+    var nFav = 0; var nPin = 0
     lists.forEach { p ->
-        // Con cada lista van sus pelis y series favoritas
+        // Con cada lista van sus pelis y series favoritas y sus canales fijos
         val favs = org.json.JSONArray()
-        db?.favs()?.allOnce(p.id)?.forEach { f ->
+        db.favs().allOnce(p.id).forEach { f ->
             favs.put(JSONObject().put("kind", f.kind).put("name", f.name).put("poster", f.poster ?: "").put("url", f.url)
                 .put("series", f.series).put("year", f.year).put("category", f.category).put("added", f.added)); nFav++
         }
+        val pins = org.json.JSONArray()
+        db.pinned().allOnce(p.id).forEach { pins.put(JSONObject().put("name", it.name).put("group", it.groupName)); nPin++ }
         arr.put(JSONObject().put("name", p.name).put("type", p.type).put("url", p.url).put("server", p.server)
-            .put("username", p.username).put("password", p.password).put("streamFormat", p.streamFormat).put("favs", favs))
+            .put("username", p.username).put("password", p.password).put("streamFormat", p.streamFormat).put("favs", favs).put("pins", pins))
     }
     castHttp.newCall(Request.Builder().url("http://${t.host}:${t.port}/lists")
         .post(arr.toString().toRequestBody("application/json".toMediaType())).build())
         .execute().use { if (!it.isSuccessful) error("HTTP ${it.code}") }
-    nFav
+    ListsCount(lists.size, nFav, nPin)
 }
 
-/** Guarda las listas recibidas (y sus favoritas), sin duplicar. Devuelve (listas nuevas, favoritas recibidas). */
-suspend fun importLists(db: AppDb, json: String): Pair<Int, Int> {
+/** Guarda las listas recibidas (con sus favoritas y canales fijos), sin duplicar. Devuelve lo que se ha añadido. */
+suspend fun importLists(db: AppDb, json: String): ListsCount {
     val arr = org.json.JSONArray(json)
     val existing = db.playlists().allOnce()
-    var n = 0; var nf = 0
+    var n = 0; var nf = 0; var np = 0
     for (i in 0 until arr.length()) {
         val j = arr.getJSONObject(i)
         val p = Playlist(
@@ -287,6 +302,16 @@ suspend fun importLists(db: AppDb, json: String): Pair<Int, Int> {
                 nf++
             }
         }
+        // Los fijos que ya estén se dejan como están; los nuevos van detrás, en el mismo orden
+        j.optJSONArray("pins")?.let { pa ->
+            val have = db.pinned().allOnce(pid).map { it.name }.toMutableSet()
+            for (k in 0 until pa.length()) {
+                val c = pa.getJSONObject(k); val name = c.getString("name")
+                if (!have.add(name)) continue
+                db.pinned().insert(Pinned(playlistId = pid, name = name, groupName = c.optString("group"), pos = db.pinned().nextPos(pid)))
+                np++
+            }
+        }
     }
-    return n to nf
+    return ListsCount(n, nf, np)
 }
