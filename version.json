@@ -1,8 +1,13 @@
 {
-  "versionCode": 91,
-  "versionName": "1.56",
-  "notes": "Más rápida: usa la lista guardada y la actualiza una vez al día (el botón Actualizar la baja en cualquier momento), y al actualizar guarda solo lo que ha cambiado. En tablets: 5 carátulas por fila en vertical y carátulas que ocupan menos memoria.",
+  "versionCode": 92,
+  "versionName": "1.57",
+  "notes": "Tablets, TV en directo en horizontal: los canales a la izquierda y la miniatura a la derecha, como en la tele. Al volver de pantalla completa ya no se gira la pantalla.",
   "history": [
+    {
+      "code": 92,
+      "name": "1.57",
+      "notes": "Tablets, TV en directo en horizontal: los canales a la izquierda y la miniatura a la derecha, como en la tele. Al volver de pantalla completa ya no se gira la pantalla."
+    },
     {
       "code": 91,
       "name": "1.56",

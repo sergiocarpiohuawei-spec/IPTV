@@ -152,10 +152,14 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
     var forceMini by remember { mutableStateOf(false) }
     LaunchedEffect(ctl.current == null) { if (ctl.current == null) tvFull = false }
     val fullscreen = ctl.current != null && (act.inPip.value ||
-        if (app.isTv) tvFull else (forceFull || (landscape && !forceMini)))
+        if (app.isTv) tvFull else (forceFull || (landscape && !forceMini && !app.isTablet)))
+    // Tele, y tablet en horizontal: canales a la izquierda y miniatura a la derecha
+    val side = app.isTv || (app.isTablet && landscape)
     val expand = { forceMini = false; forceFull = true; act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE }
+    // Tablet: al volver se queda como esté cogida (no se fuerza el vertical, como en el móvil)
     // Volver a la lista con el canal en miniatura
-    val shrink = { forceFull = false; forceMini = true; act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
+    val shrink = { forceFull = false; forceMini = true
+        act.requestedOrientation = if (app.isTablet) ActivityInfo.SCREEN_ORIENTATION_SENSOR else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT }
     LaunchedEffect(ctl.current) { if (ctl.current == null) { forceFull = false; forceMini = false; act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR } }
     DisposableEffect(Unit) { onDispose { act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR } }
 
@@ -258,8 +262,8 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
       CastBar()
       Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight()) {
-            if (ctl.current != null && !app.isTv) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = expand)
-            if (ctl.current != null && !app.isTv) EpgInfo(ctl.current?.url, Modifier.padding(horizontal = 12.dp, vertical = 5.dp), 13.sp, next = false)
+            if (ctl.current != null && !side) PlayerBox(ctl, Modifier.fillMaxWidth().aspectRatio(16f / 9f), full = false, onExpand = expand)
+            if (ctl.current != null && !side) EpgInfo(ctl.current?.url, Modifier.padding(horizontal = 12.dp, vertical = 5.dp), 13.sp, next = false)
             if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
             error?.let { Text(it, color = Accent, modifier = Modifier.padding(12.dp)) }
             val showChannels = folder != null || query.isNotBlank()
@@ -307,7 +311,9 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
                                 .tvLongPress { pinTarget = ch }
                                 .combinedClickable(onLongClick = { pinTarget = ch }) {
                                 // Tele: 1.er OK = miniatura, 2.º OK sobre el mismo canal = pantalla completa
-                                if (app.isTv && ctl.current?.id == ch.id) tvFull = true else ctl.play(ch, channels)
+                                if (app.isTv && ctl.current?.id == ch.id) tvFull = true
+                                else if (app.isTablet && ctl.current?.id == ch.id) expand()
+                                else ctl.play(ch, channels)
                             }
                         )
                     }
@@ -316,21 +322,21 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
         }
         // Tele: miniatura a la derecha de la lista
         // Se puede seleccionar con ▶ y OK la pone a pantalla completa (para volver a lo que se ve tras mirar otros canales)
-        if (ctl.current != null && app.isTv) Column(Modifier.weight(0.8f).padding(12.dp)) {
+        if (ctl.current != null && side) Column(Modifier.weight(0.8f).padding(12.dp)) {
             var pf by remember { mutableStateOf(false) }
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .onFocusChanged { pf = it.isFocused }
                 .border(if (pf) 4.dp else 0.dp, if (pf) Color.White else Color.Transparent, RoundedCornerShape(8.dp))
                 .clip(RoundedCornerShape(8.dp))
-                .clickable { tvFull = true }) {
-                PlayerBox(ctl, Modifier.fillMaxSize(), full = false)
+                .clickable { if (app.isTv) tvFull = true else expand() }) {
+                PlayerBox(ctl, Modifier.fillMaxSize(), full = false, onExpand = { if (!app.isTv) expand() })
                 if (pf) Text("⛶ OK = pantalla completa", Modifier.align(Alignment.BottomEnd).padding(10.dp)
                     .background(Accent, RoundedCornerShape(8.dp)).padding(horizontal = 12.dp, vertical = 6.dp),
                     color = Color.White, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 14.sp)
             }
             Text(ctl.current?.name ?: "", Modifier.padding(top = 8.dp), style = MaterialTheme.typography.titleMedium)
             EpgInfo(ctl.current?.url, Modifier.padding(vertical = 4.dp))
-            Text(if (pf) "◀ volver a la lista · OK pantalla completa" else "▶ para seleccionar la imagen · OK otra vez sobre el canal = pantalla completa",
+            Text(if (!app.isTv) "Toca la imagen para verla a pantalla completa" else if (pf) "◀ volver a la lista · OK pantalla completa" else "▶ para seleccionar la imagen · OK otra vez sobre el canal = pantalla completa",
                 color = Color.Gray, style = MaterialTheme.typography.bodySmall)
         }
         // Tele: columna de canales fijos a la derecha
