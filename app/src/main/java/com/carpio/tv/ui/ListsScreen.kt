@@ -23,6 +23,9 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.*
 
+private var lastUpdateCheck = 0L
+private var updateSeen = false
+
 fun fmtDate(ms: Long, withTime: Boolean = true): String =
     SimpleDateFormat(if (withTime) "dd/MM/yyyy HH:mm" else "dd/MM/yyyy", Locale("es")).format(Date(ms))
 
@@ -33,15 +36,22 @@ fun ListsScreen(app: App, go: (Screen) -> Unit) {
     var toDelete by remember { mutableStateOf<Playlist?>(null) }
     var sendingLists by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
-    // Comprobación silenciosa al abrir: marca el icono si hay versión nueva
-    var hasUpdate by remember { mutableStateOf(false) }
+    // Comprobación silenciosa al abrir y cada vez que se vuelve a la app: marca el icono si hay versión nueva
+    var hasUpdate by remember { mutableStateOf(updateSeen) }
+    val life = androidx.compose.ui.platform.LocalContext.current as androidx.activity.ComponentActivity
     LaunchedEffect(Unit) {
-        runCatching { com.carpio.tv.data.checkUpdate() }
-            .onSuccess { hasUpdate = it.versionCode > com.carpio.tv.BuildConfig.VERSION_CODE }
+        life.lifecycle.currentStateFlow.collect { st ->
+            val now = android.os.SystemClock.elapsedRealtime()
+            // Como mucho cada 2 minutos: GitHub limita las consultas por hora
+            if (st == androidx.lifecycle.Lifecycle.State.RESUMED && !hasUpdate && (lastUpdateCheck == 0L || now - lastUpdateCheck > 120_000)) {
+                runCatching { com.carpio.tv.data.checkUpdate() }
+                    .onSuccess { lastUpdateCheck = now; hasUpdate = it.versionCode > com.carpio.tv.BuildConfig.VERSION_CODE; updateSeen = hasUpdate }
+            }
+        }
     }
     if (showUpdate) AlertDialog(
         onDismissRequest = { showUpdate = false },
-        text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { UpdateSection() } },
+        text = { Column(Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState())) { UpdateSection(auto = true) } },
         confirmButton = { TextButton({ showUpdate = false }) { Text("Cerrar") } }
     )
     val l0 = lists

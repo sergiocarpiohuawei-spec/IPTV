@@ -8,13 +8,26 @@ import okhttp3.Request
 import org.json.JSONObject
 import java.io.File
 
-private const val BASE = "https://raw.githubusercontent.com/sergiocarpiohuawei-spec/iptv/main"
+private const val REPO = "sergiocarpiohuawei-spec/iptv"
+private fun base(ref: String) = "https://raw.githubusercontent.com/$REPO/$ref"
 
-data class UpdateInfo(val versionCode: Int, val versionName: String, val notes: String)
+/**
+ * Última publicación del repositorio. Los archivos de "main" se sirven de una copia de hasta 5 minutos (y añadir
+ * "?t=..." no la evita); pidiéndolos por su publicación exacta son siempre los nuevos, y el aviso y el APK coinciden.
+ * Si no se puede consultar, se usa "main" como antes.
+ */
+private fun latestRef(): String = runCatching {
+    http.newCall(Request.Builder().url("https://api.github.com/repos/$REPO/commits/main")
+        .header("Accept", "application/vnd.github.sha").build())
+        .execute().use { if (it.isSuccessful) it.body!!.string().trim() else "" }
+}.getOrDefault("").takeIf { Regex("[0-9a-f]{40}").matches(it) } ?: "main"
+
+data class UpdateInfo(val versionCode: Int, val versionName: String, val notes: String, val ref: String = "main")
 
 /** Lee version.json del repositorio. */
 suspend fun checkUpdate(): UpdateInfo = withContext(Dispatchers.IO) {
-    val txt = http.newCall(Request.Builder().url("$BASE/version.json?t=${System.currentTimeMillis()}").build())
+    val ref = latestRef()
+    val txt = http.newCall(Request.Builder().url("${base(ref)}/version.json").build())
         .execute().use { if (!it.isSuccessful) error("HTTP ${it.code}"); it.body!!.string() }
     val j = JSONObject(txt)
     // Novedades acumuladas: todas las versiones posteriores a la instalada, la más nueva primero
@@ -23,15 +36,15 @@ suspend fun checkUpdate(): UpdateInfo = withContext(Dispatchers.IO) {
     val acc = if (h == null) "" else (0 until h.length()).map { h.getJSONObject(it) }
         .filter { it.optInt("code") > cur }.sortedByDescending { it.optInt("code") }
         .joinToString("\n") { "• v${it.optString("name")}: ${it.optString("notes")}" }
-    UpdateInfo(j.getInt("versionCode"), j.getString("versionName"), acc.ifBlank { j.optString("notes") })
+    UpdateInfo(j.getInt("versionCode"), j.getString("versionName"), acc.ifBlank { j.optString("notes") }, ref)
 }
 
 /** Descarga el APK (informando del progreso 0..1) y abre el instalador de Android. */
-suspend fun downloadAndInstall(ctx: Context, progress: (Float) -> Unit) {
+suspend fun downloadAndInstall(ctx: Context, ref: String, progress: (Float) -> Unit) {
     val file = withContext(Dispatchers.IO) {
         val dir = File(ctx.cacheDir, "updates").apply { mkdirs() }
         val f = File(dir, "CarpioTV.apk")
-        http.newCall(Request.Builder().url("$BASE/apk/CarpioTV.apk?t=${System.currentTimeMillis()}").build()).execute().use { r ->
+        http.newCall(Request.Builder().url("${base(ref)}/apk/CarpioTV.apk").build()).execute().use { r ->
             if (!r.isSuccessful) error("HTTP ${r.code}")
             val body = r.body!!
             val total = body.contentLength().toFloat()

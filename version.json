@@ -1,8 +1,13 @@
 {
-  "versionCode": 93,
-  "versionName": "1.58",
-  "notes": "Tablets: los canales fijos se ven más grandes, el logo y el nombre.",
+  "versionCode": 94,
+  "versionName": "1.59",
+  "notes": "Las versiones nuevas aparecen antes: la app ya no lee una copia atrasada y lo comprueba también al volver a ella. Al pulsar el icono de actualizar, busca sola.",
   "history": [
+    {
+      "code": 94,
+      "name": "1.59",
+      "notes": "Las versiones nuevas aparecen antes: la app ya no lee una copia atrasada y lo comprueba también al volver a ella. Al pulsar el icono de actualizar, busca sola."
+    },
     {
       "code": 93,
       "name": "1.58",

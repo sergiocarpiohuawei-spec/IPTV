@@ -105,7 +105,7 @@ fun SettingsScreen(app: App, back: () -> Unit) {
 
 /** Ajustes → Buscar actualizaciones (descarga desde GitHub e instala). */
 @Composable
-fun UpdateSection() {
+fun UpdateSection(auto: Boolean = false) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val scope = rememberCoroutineScope()
     var msg by remember { mutableStateOf<String?>(null) }
@@ -115,7 +115,7 @@ fun UpdateSection() {
     Text("Actualizaciones", style = MaterialTheme.typography.titleMedium)
     Text("Versión instalada: v${com.carpio.tv.BuildConfig.VERSION_NAME}", style = MaterialTheme.typography.bodySmall)
     Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedButton({
+        val search: () -> Unit = {
             msg = "Buscando…"; info = null
             scope.launch {
                 runCatching { com.carpio.tv.data.checkUpdate() }
@@ -125,11 +125,15 @@ fun UpdateSection() {
                     }
                     .onFailure { msg = "No se pudo comprobar: ${it.message}" }
             }
-        }, Modifier.fillMaxWidth().tvFocus(), enabled = prog == null) { Text("Buscar actualizaciones") }
-        if (info != null) Button({
+        }
+        // Desde el icono de la pantalla principal busca solo, sin tener que pulsar
+        LaunchedEffect(Unit) { if (auto) search() }
+        OutlinedButton(search, Modifier.fillMaxWidth().tvFocus(), enabled = prog == null) { Text("Buscar actualizaciones") }
+        val found = info
+        if (found != null) Button({
             prog = 0f
             scope.launch {
-                runCatching { com.carpio.tv.data.downloadAndInstall(ctx) { prog = it } }
+                runCatching { com.carpio.tv.data.downloadAndInstall(ctx, found.ref) { prog = it } }
                     .onSuccess { msg = "Pulsa Instalar en la ventana de Android."; prog = null }
                     .onFailure { msg = "Error al descargar: ${it.message}"; prog = null }
             }
