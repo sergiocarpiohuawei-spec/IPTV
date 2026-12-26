@@ -1,8 +1,13 @@
 {
-  "versionCode": 92,
-  "versionName": "1.57",
-  "notes": "Tablets, TV en directo en horizontal: los canales a la izquierda y la miniatura a la derecha, como en la tele. Al volver de pantalla completa ya no se gira la pantalla.",
+  "versionCode": 93,
+  "versionName": "1.58",
+  "notes": "Tablets: los canales fijos se ven más grandes, el logo y el nombre.",
   "history": [
+    {
+      "code": 93,
+      "name": "1.58",
+      "notes": "Tablets: los canales fijos se ven más grandes, el logo y el nombre."
+    },
     {
       "code": 92,
       "name": "1.57",

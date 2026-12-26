@@ -352,9 +352,9 @@ fun BrowseScreen(act: MainActivity, app: App, id: Long, back: () -> Unit) {
 }
 
 @Composable
-private fun Logo(url: String?) {
+private fun Logo(url: String?, big: Boolean = false) {
     Box(
-        Modifier.size(48.dp, 36.dp).clip(RoundedCornerShape(6.dp)).background(Color(0xFF22252D)),
+        (if (big) Modifier.size(112.dp, 72.dp) else Modifier.size(48.dp, 36.dp)).clip(RoundedCornerShape(6.dp)).background(Color(0xFF22252D)),
         contentAlignment = Alignment.Center
     ) {
         if (url != null) AsyncImage(url, null, contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize().padding(2.dp))
@@ -651,6 +651,8 @@ private fun PinnedStrip(
     horizontal: Boolean, modifier: Modifier = Modifier,
     onClick: (com.carpio.tv.data.Pinned) -> Unit, onLong: (com.carpio.tv.data.Pinned) -> Unit
 ) {
+    // Tablet: logo y nombre más grandes, para leerlos de lejos
+    val big = (androidx.compose.ui.platform.LocalContext.current.applicationContext as com.carpio.tv.App).isTablet
     @Composable
     fun Tile(p: com.carpio.tv.data.Pinned) {
         val ch = resolved[p.name]?.firstOrNull()
@@ -659,10 +661,11 @@ private fun PinnedStrip(
             .alpha(if (ch == null) 0.4f else 1f)
             .background(if (playing) MaterialTheme.colorScheme.surfaceVariant else Color.Transparent, RoundedCornerShape(8.dp))
             .padding(6.dp)
-        if (horizontal) Column(Modifier.width(80.dp).then(m), horizontalAlignment = Alignment.CenterHorizontally) {
-            Logo(ch?.logo)
-            Text(p.name, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-            if (ch == null) Text("no disponible", fontSize = 10.sp, color = Accent)
+        if (horizontal) Column(Modifier.width(if (big) 160.dp else 80.dp).then(m), horizontalAlignment = Alignment.CenterHorizontally) {
+            Logo(ch?.logo, big)
+            if (big) Text(p.name, Modifier.padding(top = 6.dp), fontSize = 17.sp, lineHeight = 21.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            else Text(p.name, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+            if (ch == null) Text("no disponible", fontSize = if (big) 13.sp else 10.sp, color = Accent)
         } else Row(m.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Logo(ch?.logo)
             Column(Modifier.padding(start = 10.dp)) {
@@ -674,8 +677,8 @@ private fun PinnedStrip(
     }
     Column(modifier.background(Color(0xFF16181E))) {
         Row(Modifier.padding(start = 12.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.PushPin, null, tint = Accent, modifier = Modifier.size(14.dp))
-            Text(" Canales fijos", fontSize = 12.sp, color = Color(0xFFA0A0A0))
+            Icon(Icons.Default.PushPin, null, tint = Accent, modifier = Modifier.size(if (big) 18.dp else 14.dp))
+            Text(" Canales fijos", fontSize = if (big) 15.sp else 12.sp, color = Color(0xFFA0A0A0))
         }
         if (horizontal) androidx.compose.foundation.lazy.LazyRow(
             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
